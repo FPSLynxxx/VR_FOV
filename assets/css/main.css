@@ -226,6 +226,37 @@ input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .cal-badge.cal-8 { background: rgb(59 130 246 / 0.18); color: #60a5fa; border: 1px solid rgb(59 130 246 / 0.45); }
 .cal-badge.cal-4 { background: rgb(245 158 11 / 0.18); color: #fbbf24; border: 1px solid rgb(245 158 11 / 0.45); }
 
+.account-panel { margin-top: 24px; }
+.account-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.account-header h2 { margin: 0; }
+.account-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.btn {
+  display: inline-block;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover { border-color: #888; }
+.btn-discord { background: #5865f2; border-color: #5865f2; color: #fff; font-weight: 600; }
+.btn-discord:hover { background: #4752c4; border-color: #4752c4; }
+.btn-danger { border-color: #ef4444; color: #f87171; }
+.btn-danger:hover { background: rgb(239 68 68 / 0.15); }
+.token-box {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.token-box code { user-select: all; word-break: break-all; }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
 .payload { margin: 0 0 24px; }
 
 .history { width: 100%; margin-bottom: 16px; }

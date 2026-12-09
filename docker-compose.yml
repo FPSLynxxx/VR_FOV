@@ -42,6 +42,10 @@ services:
       TRUST_PROXY: "true"
       # Set a stable random secret in production so daily IP hashes stay consistent across restarts.
       IP_HASH_SALT: "${IP_HASH_SALT:-}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      DISCORD_CLIENT_ID: "${DISCORD_CLIENT_ID:-}"
+      DISCORD_CLIENT_SECRET: "${DISCORD_CLIENT_SECRET:-}"
+      REQUIRE_AUTH_FOR_UPLOAD: "${REQUIRE_AUTH_FOR_UPLOAD:-false}"
     volumes:
       - db_data:/data
     networks:

@@ -53,6 +53,21 @@
     <tbody id="history-body"></tbody>
   </table>
 </section>
+
+<section id="account-panel" class="panel account-panel" aria-labelledby="account-title" hidden>
+  <div class="account-header">
+    <h2 id="account-title">My Uploads</h2>
+    <div id="account-controls" class="account-controls"></div>
+  </div>
+  <p id="account-status" class="hint" role="status"></p>
+  <div id="account-token-box" class="token-box" hidden></div>
+  <table id="my-uploads" class="history" hidden>
+    <thead>
+      <tr><th>Date</th><th>Model</th><th>Method</th><th>Calibration</th><th>Horizontal</th><th>Vertical</th><th>Actions</th></tr>
+    </thead>
+    <tbody id="my-uploads-body"></tbody>
+  </table>
+</section>
 {{ end }}
 
 {{ define "scripts" }}

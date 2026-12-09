@@ -163,11 +163,20 @@ impl App {
             return;
         }
         let (id, payloads) = (record.id.clone(), record.payloads.clone());
+        let upload_token = std::env::var("VR_FOV_UPLOAD_TOKEN")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.config.upload_token.clone());
         self.sending = Some(id.clone());
         self.status = "Sending...".into();
         let tx = self.submit_tx.clone();
         std::thread::spawn(move || {
-            let res = store::submit(store::SUBMIT_ENDPOINT, &id, &payloads);
+            let res = store::submit(
+                store::SUBMIT_ENDPOINT,
+                &id,
+                &payloads,
+                upload_token.as_deref(),
+            );
             let _ = tx.send((id, res));
         });
     }

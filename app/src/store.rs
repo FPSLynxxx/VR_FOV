@@ -53,6 +53,10 @@ pub struct Config {
     /// (e.g. `"Oculus Quest2" -> "Meta Quest 3"`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub model_aliases: BTreeMap<String, String>,
+    /// Optional personal upload token from the website (after Discord sign-in) so submitted
+    /// sessions are linked to your account for management/deletion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -446,23 +450,32 @@ fn format_http_status(code: u16) -> String {
 }
 
 /// POSTs a session's payloads as one JSON array over HTTPS with strict TLS verification,
-/// disabled redirects, bounded response reads, `Idempotency-Key`, and bounded retries on
-/// transient network/5xx/429 failures. Any 2xx is accepted; a validated JSON string `id` is
-/// returned.
+/// disabled redirects, bounded response reads, `Idempotency-Key`, optional Bearer upload token,
+/// and bounded retries on transient network/5xx/429 failures. Any 2xx is accepted; a validated
+/// JSON string `id` is returned.
 pub fn submit(
     endpoint: &str,
     record_id: &str,
     payloads: &[Payload],
+    upload_token: Option<&str>,
 ) -> Result<Option<String>, String> {
     validate_https_url(endpoint)?;
     validate_payloads(payloads)?;
-    submit_with_policy(endpoint, record_id, payloads, true, &RETRY_BACKOFFS)
+    submit_with_policy(
+        endpoint,
+        record_id,
+        payloads,
+        upload_token,
+        true,
+        &RETRY_BACKOFFS,
+    )
 }
 
 fn submit_with_policy(
     endpoint: &str,
     record_id: &str,
     payloads: &[Payload],
+    upload_token: Option<&str>,
     https_only: bool,
     backoffs: &[Duration],
 ) -> Result<Option<String>, String> {
@@ -479,14 +492,20 @@ fn submit_with_policy(
     let agent = ureq::Agent::new_with_config(config);
     let safe_record_id = sanitize_id_token(record_id).unwrap_or_else(|| "unknown".into());
     let idempotency_key = format!("vr-fov-{safe_record_id}");
+    let auth_header = upload_token
+        .and_then(sanitize_id_token)
+        .map(|tok| format!("Bearer {tok}"));
 
     let mut attempt = 0usize;
     loop {
-        let req = agent
+        let mut req = agent
             .post(endpoint)
             .header("Accept", "application/json")
             .header("Idempotency-Key", &idempotency_key)
             .header("X-VR-FOV-Record-Id", &safe_record_id);
+        if let Some(auth) = &auth_header {
+            req = req.header("Authorization", auth);
+        }
 
         match req.send_json(payloads) {
             Ok(mut response) => {
@@ -581,7 +600,7 @@ mod tests {
     fn submit_rejects_plaintext_http_before_network() {
         let vals = [[45; POINT_COUNT]; 2];
         let rec = Record::new(&vals, Gaze::Fixed, 16, "Index", 0.063, None);
-        let err = submit("http://127.0.0.1:9/submit", &rec.id, &rec.payloads).unwrap_err();
+        let err = submit("http://127.0.0.1:9/submit", &rec.id, &rec.payloads, None).unwrap_err();
         assert!(err.contains("https://"), "unexpected error: {err}");
     }
 
@@ -656,6 +675,7 @@ mod tests {
             &url,
             "rec123",
             &rec.payloads,
+            Some("vrfov_testtoken123"),
             false,
             &[Duration::from_millis(10), Duration::from_millis(10)],
         );
@@ -666,6 +686,10 @@ mod tests {
             assert!(
                 req.to_ascii_lowercase().contains("idempotency-key: vr-fov-rec123"),
                 "missing Idempotency-Key header in:\n{req}"
+            );
+            assert!(
+                req.to_ascii_lowercase().contains("authorization: bearer vrfov_testtoken123"),
+                "missing Authorization Bearer header in:\n{req}"
             );
         }
     }
@@ -679,7 +703,7 @@ mod tests {
         let (url, handle) = spawn_mock_server(vec![
             "HTTP/1.1 302 Found\r\nLocation: http://evil.example/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         ]);
-        let err = submit_with_policy(&url, "r1", &rec.payloads, false, &[Duration::from_millis(5)])
+        let err = submit_with_policy(&url, "r1", &rec.payloads, None, false, &[Duration::from_millis(5)])
             .unwrap_err();
         assert!(err.to_ascii_lowercase().contains("redirect"), "unexpected: {err}");
         assert_eq!(handle.join().unwrap().len(), 1);
@@ -688,7 +712,7 @@ mod tests {
         let (url, handle) = spawn_mock_server(vec![
             "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         ]);
-        let err = submit_with_policy(&url, "r2", &rec.payloads, false, &[Duration::from_millis(5)])
+        let err = submit_with_policy(&url, "r2", &rec.payloads, None, false, &[Duration::from_millis(5)])
             .unwrap_err();
         assert!(err.contains("400"), "unexpected: {err}");
         assert_eq!(handle.join().unwrap().len(), 1);
@@ -703,7 +727,7 @@ mod tests {
         let (url, handle) = spawn_mock_server(vec![
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 26\r\nConnection: close\r\n\r\n{\"id\":\"bad id\\r\\ninject\"}",
         ]);
-        let res = submit_with_policy(&url, "r3", &rec.payloads, false, &[]);
+        let res = submit_with_policy(&url, "r3", &rec.payloads, None, false, &[]);
         assert_eq!(res, Ok(None));
         handle.join().unwrap();
     }

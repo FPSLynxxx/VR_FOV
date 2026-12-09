@@ -140,6 +140,83 @@ func TestSubmitAndIdempotency(t *testing.T) {
 	}
 }
 
+func TestDiscordOwnershipAndDelete(t *testing.T) {
+	app := newTestApp(t, 20)
+	h := app.routes()
+
+	// Create two Discord user sessions (Alice and Bob).
+	if err := app.store.CreateSession(t.Context(), "alice-sess", SessionUser{DiscordID: "111", Username: "alice"}, time.Hour); err != nil {
+		t.Fatalf("CreateSession alice: %v", err)
+	}
+	if err := app.store.CreateSession(t.Context(), "bob-sess", SessionUser{DiscordID: "222", Username: "bob"}, time.Hour); err != nil {
+		t.Fatalf("CreateSession bob: %v", err)
+	}
+
+	// Alice generates a personal upload token for vr-fov.exe.
+	tokReq := httptest.NewRequest(http.MethodPost, "/api/me/token", nil)
+	tokReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "alice-sess"})
+	tokRec := httptest.NewRecorder()
+	h.ServeHTTP(tokRec, tokReq)
+	if tokRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 generating token, got %d: %s", tokRec.Code, tokRec.Body.String())
+	}
+	var tokResp map[string]string
+	_ = json.Unmarshal(tokRec.Body.Bytes(), &tokResp)
+	token := tokResp["token"]
+	if !strings.HasPrefix(token, "vrfov_") {
+		t.Fatalf("unexpected upload token: %q", token)
+	}
+
+	// Alice submits an upload with her Bearer token.
+	body, _ := json.Marshal(samplePayloads())
+	upReq := httptest.NewRequest(http.MethodPost, "/api/fov", bytes.NewReader(body))
+	upReq.Header.Set("Content-Type", "application/json")
+	upReq.Header.Set("Authorization", "Bearer "+token)
+	upReq.Header.Set("Idempotency-Key", "vr-fov-alice-1")
+	upRec := httptest.NewRecorder()
+	h.ServeHTTP(upRec, upReq)
+	if upRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for authenticated upload, got %d: %s", upRec.Code, upRec.Body.String())
+	}
+	var upResp map[string]string
+	_ = json.Unmarshal(upRec.Body.Bytes(), &upResp)
+	uploadID := upResp["id"]
+
+	// Alice sees her upload in /api/me/submissions; Bob sees 0.
+	aliceListReq := httptest.NewRequest(http.MethodGet, "/api/me/submissions", nil)
+	aliceListReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "alice-sess"})
+	aliceListRec := httptest.NewRecorder()
+	h.ServeHTTP(aliceListRec, aliceListReq)
+	var aliceItems []OwnedSubmission
+	_ = json.Unmarshal(aliceListRec.Body.Bytes(), &aliceItems)
+	if len(aliceItems) != 1 || aliceItems[0].ID != uploadID {
+		t.Fatalf("expected Alice to see 1 upload, got %+v", aliceItems)
+	}
+
+	// Bob cannot delete Alice's upload (returns 404).
+	bobDelReq := httptest.NewRequest(http.MethodDelete, "/api/fov/"+uploadID, nil)
+	bobDelReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "bob-sess"})
+	bobDelRec := httptest.NewRecorder()
+	h.ServeHTTP(bobDelRec, bobDelReq)
+	if bobDelRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when Bob tries to delete Alice's upload, got %d", bobDelRec.Code)
+	}
+
+	// Alice can delete her own upload (204), and it is immediately gone (404).
+	aliceDelReq := httptest.NewRequest(http.MethodDelete, "/api/fov/"+uploadID, nil)
+	aliceDelReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "alice-sess"})
+	aliceDelRec := httptest.NewRecorder()
+	h.ServeHTTP(aliceDelRec, aliceDelReq)
+	if aliceDelRec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 when Alice deletes her upload, got %d", aliceDelRec.Code)
+	}
+	checkRec := httptest.NewRecorder()
+	h.ServeHTTP(checkRec, httptest.NewRequest(http.MethodGet, "/api/fov/"+uploadID, nil))
+	if checkRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after deletion, got %d", checkRec.Code)
+	}
+}
+
 func TestValidationRejections(t *testing.T) {
 	app := newTestApp(t, 20)
 	h := app.routes()

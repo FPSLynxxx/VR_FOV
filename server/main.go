@@ -20,14 +20,18 @@ import (
 )
 
 type ServerConfig struct {
-	ListenAddr       string
-	DatabasePath     string
-	StaticDir        string
-	MaxBodyBytes     int64
-	RateLimitMax     int
-	RateLimitWindow  time.Duration
-	TrustProxy       bool
-	HashSalt         string
+	ListenAddr           string
+	DatabasePath         string
+	StaticDir            string
+	MaxBodyBytes         int64
+	RateLimitMax         int
+	RateLimitWindow      time.Duration
+	TrustProxy           bool
+	HashSalt             string
+	DiscordClientID      string
+	DiscordClientSecret  string
+	PublicBaseURL        string
+	RequireAuthForUpload bool
 }
 
 type App struct {
@@ -45,14 +49,18 @@ func loadConfig() ServerConfig {
 		salt = hex.EncodeToString(b[:])
 	}
 	return ServerConfig{
-		ListenAddr:      envOr("LISTEN_ADDR", ":8080"),
-		DatabasePath:    envOr("DATABASE_PATH", "/data/vr_fov.db"),
-		StaticDir:       envOr("STATIC_DIR", "/srv/frontend"),
-		MaxBodyBytes:    envInt64("MAX_BODY_BYTES", 8192),
-		RateLimitMax:    int(envInt64("RATE_LIMIT_MAX", 10)),
-		RateLimitWindow: time.Duration(envInt64("RATE_LIMIT_WINDOW_SEC", 3600)) * time.Second,
-		TrustProxy:      strings.EqualFold(os.Getenv("TRUST_PROXY"), "true"),
-		HashSalt:        salt,
+		ListenAddr:           envOr("LISTEN_ADDR", ":8080"),
+		DatabasePath:         envOr("DATABASE_PATH", "/data/vr_fov.db"),
+		StaticDir:            envOr("STATIC_DIR", "/srv/frontend"),
+		MaxBodyBytes:         envInt64("MAX_BODY_BYTES", 8192),
+		RateLimitMax:         int(envInt64("RATE_LIMIT_MAX", 10)),
+		RateLimitWindow:      time.Duration(envInt64("RATE_LIMIT_WINDOW_SEC", 3600)) * time.Second,
+		TrustProxy:           strings.EqualFold(os.Getenv("TRUST_PROXY"), "true"),
+		HashSalt:             salt,
+		DiscordClientID:      strings.TrimSpace(os.Getenv("DISCORD_CLIENT_ID")),
+		DiscordClientSecret:  strings.TrimSpace(os.Getenv("DISCORD_CLIENT_SECRET")),
+		PublicBaseURL:        strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")),
+		RequireAuthForUpload: strings.EqualFold(os.Getenv("REQUIRE_AUTH_FOR_UPLOAD"), "true"),
 	}
 }
 
@@ -76,8 +84,18 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", a.handleHealth)
 	mux.HandleFunc("POST /api/fov", a.handleSubmitFOV)
-	// Link-only access: no GET /api/fov listing endpoint is exposed.
+	// Link-only access: no public GET /api/fov listing endpoint is exposed.
 	mux.HandleFunc("GET /api/fov/{id}", a.handleGetFOV)
+	mux.HandleFunc("DELETE /api/fov/{id}", a.handleDeleteFOV)
+
+	// Discord OAuth2 & owner management routes.
+	mux.HandleFunc("GET /auth/discord/login", a.handleDiscordLogin)
+	mux.HandleFunc("GET /auth/discord/callback", a.handleDiscordCallback)
+	mux.HandleFunc("POST /auth/logout", a.handleLogout)
+	mux.HandleFunc("GET /api/me", a.handleMe)
+	mux.HandleFunc("GET /api/me/submissions", a.handleMySubmissions)
+	mux.HandleFunc("POST /api/me/token", a.handleRotateToken)
+	mux.HandleFunc("DELETE /api/me/token", a.handleRevokeToken)
 
 	if a.cfg.StaticDir != "" {
 		if info, err := os.Stat(a.cfg.StaticDir); err == nil && info.IsDir() {
@@ -162,7 +180,27 @@ func (a *App) handleSubmitFOV(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	id, created, err := a.store.InsertSubmission(ctx, idempotencyKey, validated, a.hashIP(clientIP))
+	// Link upload to Discord owner when a valid Bearer upload token is supplied.
+	ownerDiscordID := ""
+	if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); authHeader != "" {
+		token, hasBearer := strings.CutPrefix(authHeader, "Bearer ")
+		token = strings.TrimSpace(token)
+		if !hasBearer || token == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid Authorization header"})
+			return
+		}
+		ownerID, err := a.store.ResolveAPIToken(ctx, token)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or revoked upload token"})
+			return
+		}
+		ownerDiscordID = ownerID
+	} else if a.cfg.RequireAuthForUpload {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "upload token required"})
+		return
+	}
+
+	id, created, err := a.store.InsertSubmission(ctx, idempotencyKey, ownerDiscordID, validated, a.hashIP(clientIP))
 	if err != nil {
 		log.Printf("insert error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store submission"})

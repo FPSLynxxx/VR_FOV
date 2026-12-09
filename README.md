@@ -143,9 +143,18 @@ token (`fov_<22 chars>`).
 
 | Endpoint | Behavior |
 | -------- | -------- |
-| `POST /api/fov` | Validates 3-eye WIMFOV payloads (16 angles `0..=180`, verifies `both[i] == max(left[i], right[i])`, `8 KiB` body cap, per-IP rate limiting, `Idempotency-Key` deduplication) and returns `{"id":"fov_...", "url":"/?id=fov_..."}` (`201 Created`, or `200 OK` on replay). |
+| `POST /api/fov` | Validates 3-eye WIMFOV payloads (16 angles `0..=180`, verifies `both[i] == max(left[i], right[i])`, `8 KiB` body cap, per-IP rate limiting, `Idempotency-Key` deduplication). If an `Authorization: Bearer <uploadToken>` header is sent, links the upload to that Discord user. Returns `{"id":"fov_...", "url":"/?id=fov_..."}`. |
 | `GET /api/fov/{id}` | Link-only lookup by unguessable 128-bit ID. Reconstructs the full 3-eye `FovRecord` JSON on the fly with `X-Robots-Tag: noindex, nofollow` and `Cache-Control: private, no-store`. Opening `/?id=fov_...` in the browser loads that submission directly in the Results Viewer. |
+| `DELETE /api/fov/{id}` | Requires Discord sign-in; atomically deletes the submission **only if owned by the signed-in Discord user** (`204 No Content`, or `404` otherwise). |
+| `GET /auth/discord/login`, `GET /auth/discord/callback`, `POST /auth/logout` | Discord OAuth2 (`identify` scope only) with `HttpOnly; SameSite=Lax; Secure` DB-backed session cookies and CSRF checks. |
+| `GET /api/me`, `GET /api/me/submissions`, `POST/DELETE /api/me/token` | Authenticated user status, owner-only list of your own uploads, and personal `vr-fov.exe` upload token generation/revocation (stored hashed with SHA-256). |
 | `GET /api/health` | Pings SQLite and returns `200 {"status":"ok"}`. |
+
+### Discord OAuth2 Setup (Optional)
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications) and add `https://<YOUR_DOMAIN>/auth/discord/callback` under **OAuth2 → Redirects**.
+2. Set `PUBLIC_BASE_URL`, `DISCORD_CLIENT_ID`, and `DISCORD_CLIENT_SECRET` in `.env` and restart `docker compose up -d --build`.
+3. Sign in with Discord on the site, click **Generate app token**, and add `"uploadToken": "vrfov_..."` to `app/vr_fov_config.json` (or set `VR_FOV_UPLOAD_TOKEN`). Future uploads from `vr-fov.exe` will appear under **My Uploads** with one-click share links and delete buttons.
 
 ### Security Highlights
 

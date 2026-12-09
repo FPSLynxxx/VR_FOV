@@ -532,5 +532,156 @@ async function loadSharedLink(): Promise<void> {
   }
 }
 
+const accountPanel = el('account-panel');
+const accountControls = el('account-controls');
+const accountStatus = el('account-status');
+const accountTokenBox = el('account-token-box');
+const myUploadsTable = el<HTMLTableElement>('my-uploads');
+const myUploadsBody = el<HTMLTableSectionElement>('my-uploads-body');
+
+interface MeResponse {
+  discordEnabled?: boolean;
+  authenticated?: boolean;
+  user?: { id: string; username: string };
+  hasUploadToken?: boolean;
+}
+
+interface OwnedUpload {
+  id: string;
+  url: string;
+  model: string;
+  gaze: Gaze;
+  points: 4 | 8 | 16;
+  horizontalDeg: number;
+  verticalDeg: number;
+  createdAt: string;
+}
+
+function makeButton(label: string, cls: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.textContent = label;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+async function refreshMyUploads(): Promise<void> {
+  const res = await fetch('/api/me/submissions', { headers: { Accept: 'application/json' } });
+  if (!res.ok) {
+    myUploadsTable.hidden = true;
+    return;
+  }
+  const items = (await res.json()) as OwnedUpload[];
+  myUploadsTable.hidden = items.length === 0;
+  if (items.length === 0) {
+    accountStatus.textContent = 'No linked uploads yet. Generate an upload token and add it to vr_fov_config.json to manage future uploads here.';
+  }
+  myUploadsBody.replaceChildren(
+    ...items.map((item) => {
+      const row = document.createElement('tr');
+      const cols = [new Date(item.createdAt).toLocaleString(), item.model, GAZE_TITLE[item.gaze] ?? item.gaze];
+      for (const text of cols) row.insertCell().textContent = text;
+      row.insertCell().append(calibrationBadge(item.points));
+      row.insertCell().textContent = `${item.horizontalDeg}°`;
+      row.insertCell().textContent = `${item.verticalDeg}°`;
+
+      const actions = document.createElement('div');
+      actions.className = 'row-actions';
+      const viewLink = document.createElement('a');
+      viewLink.className = 'btn';
+      viewLink.href = item.url;
+      viewLink.textContent = 'View';
+      const copyBtn = makeButton('Copy link', 'btn', () => {
+        const fullUrl = new URL(item.url, window.location.origin).toString();
+        void navigator.clipboard?.writeText(fullUrl);
+        accountStatus.textContent = `Copied share link: ${fullUrl}`;
+      });
+      const delBtn = makeButton('Delete', 'btn btn-danger', async () => {
+        if (!window.confirm(`Permanently delete ${item.model} (${new Date(item.createdAt).toLocaleString()})?`)) return;
+        const delRes = await fetch(`/api/fov/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+        if (delRes.ok) {
+          accountStatus.textContent = 'Deleted upload.';
+          await refreshMyUploads();
+        } else {
+          accountStatus.textContent = `Failed to delete upload (HTTP ${delRes.status}).`;
+        }
+      });
+      actions.append(viewLink, copyBtn, delBtn);
+      row.insertCell().append(actions);
+      return row;
+    }),
+  );
+}
+
+async function initAccountPanel(): Promise<void> {
+  try {
+    const res = await fetch('/api/me', { headers: { Accept: 'application/json' } });
+    if (!res.ok) return;
+    const me = (await res.json()) as MeResponse;
+    if (!me.discordEnabled && !me.authenticated) return;
+
+    accountPanel.hidden = false;
+    accountTokenBox.hidden = true;
+
+    if (!me.authenticated || !me.user) {
+      myUploadsTable.hidden = true;
+      accountStatus.textContent = 'Sign in with Discord to generate a personal app upload token and manage or delete your unlisted uploads.';
+      const loginLink = document.createElement('a');
+      loginLink.className = 'btn btn-discord';
+      loginLink.href = '/auth/discord/login';
+      loginLink.textContent = 'Sign in with Discord';
+      accountControls.replaceChildren(loginLink);
+      return;
+    }
+
+    const userLabel = document.createElement('span');
+    userLabel.className = 'hint';
+    userLabel.textContent = `Signed in as ${me.user.username}`;
+
+    const tokenBtn = makeButton(me.hasUploadToken ? 'Rotate app token' : 'Generate app token', 'btn', async () => {
+      const r = await fetch('/api/me/token', { method: 'POST' });
+      if (!r.ok) {
+        accountStatus.textContent = `Could not generate token (HTTP ${r.status}).`;
+        return;
+      }
+      const data = (await r.json()) as { token: string };
+      accountTokenBox.hidden = false;
+      const p = document.createElement('p');
+      p.textContent = 'Copy this token now (shown once) and add it to app/vr_fov_config.json as "uploadToken":';
+      const code = document.createElement('code');
+      code.textContent = data.token;
+      const copyTok = makeButton('Copy token', 'btn', () => {
+        void navigator.clipboard?.writeText(data.token);
+        accountStatus.textContent = 'Upload token copied to clipboard.';
+      });
+      accountTokenBox.replaceChildren(p, code, document.createTextNode(' '), copyTok);
+      tokenBtn.textContent = 'Rotate app token';
+    });
+
+    const revokeBtn = makeButton('Revoke token', 'btn', async () => {
+      if (!window.confirm('Revoke your current vr-fov.exe upload token?')) return;
+      const r = await fetch('/api/me/token', { method: 'DELETE' });
+      if (r.ok) {
+        accountTokenBox.hidden = true;
+        accountStatus.textContent = 'Upload token revoked.';
+        tokenBtn.textContent = 'Generate app token';
+      }
+    });
+
+    const logoutBtn = makeButton('Sign out', 'btn', async () => {
+      await fetch('/auth/logout', { method: 'POST' });
+      await initAccountPanel();
+    });
+
+    accountControls.replaceChildren(userLabel, tokenBtn, revokeBtn, logoutBtn);
+    accountStatus.textContent = '';
+    await refreshMyUploads();
+  } catch {
+    // Offline/static viewer mode: keep account panel hidden.
+  }
+}
+
 render();
 void loadSharedLink();
+void initAccountPanel();
