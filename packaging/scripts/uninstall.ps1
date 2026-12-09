@@ -55,7 +55,7 @@ foreach ($dirName in @("frontend", "samples")) {
     }
 }
 
-foreach ($fileName in @("README.md", "Launch-VR-FOV.bat", "Launch-Viewer.bat")) {
+foreach ($fileName in @("README.md", "LICENSE", "Launch-VR-FOV.bat", "Launch-Viewer.bat")) {
     $f = Join-Path $installRoot $fileName
     if (Test-Path -LiteralPath $f) {
         Remove-Item -LiteralPath $f -Force

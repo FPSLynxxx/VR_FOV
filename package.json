@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "hugo-extended": "^0.170.1",
+    "hugo-extended": "^0.171.2",
     "typescript": "^6.0.2"
   }
 }

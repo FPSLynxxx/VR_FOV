@@ -146,8 +146,8 @@ if (Test-Path -LiteralPath (Join-Path $sourceRoot "samples")) {
     Copy-TreeClean -Source (Join-Path $sourceRoot "samples") -Destination (Join-Path $targetRoot "samples")
 }
 
-# Copy root launchers & README
-foreach ($fileName in @("README.md", "Launch-VR-FOV.bat", "Launch-Viewer.bat")) {
+# Copy root launchers, README, & LICENSE
+foreach ($fileName in @("README.md", "LICENSE", "Launch-VR-FOV.bat", "Launch-Viewer.bat")) {
     $srcFile = Join-Path $sourceRoot $fileName
     if (Test-Path -LiteralPath $srcFile) {
         Copy-Item -LiteralPath $srcFile -Destination (Join-Path $targetRoot $fileName) -Force
