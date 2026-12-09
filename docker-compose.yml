@@ -1,0 +1,58 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Set DOMAIN to your real domain (e.g. fov.example.com) for automatic Let's Encrypt HTTPS.
+      # Leave as :80 only for local HTTP testing behind another TLS terminator.
+      DOMAIN: "${DOMAIN:-localhost}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    networks:
+      - edge
+      - internal
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      LISTEN_ADDR: ":8080"
+      DATABASE_PATH: "/data/vr_fov.db"
+      STATIC_DIR: "/srv/frontend"
+      MAX_BODY_BYTES: "8192"
+      RATE_LIMIT_MAX: "10"
+      RATE_LIMIT_WINDOW_SEC: "3600"
+      TRUST_PROXY: "true"
+      # Set a stable random secret in production so daily IP hashes stay consistent across restarts.
+      IP_HASH_SALT: "${IP_HASH_SALT:-}"
+    volumes:
+      - db_data:/data
+    networks:
+      - internal # Not exposed directly to the host or internet
+
+networks:
+  edge: {}
+  internal:
+    internal: true
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  db_data: {}

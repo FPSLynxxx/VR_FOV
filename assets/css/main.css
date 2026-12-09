@@ -1,0 +1,221 @@
+:root {
+  --bg: #0f0f0f;
+  --surface: #1a1a1a;
+  --border: #2c2c2c;
+  --text: #f5f5f5;
+  --muted: #9a9a9a;
+  --primary: #00d4aa;
+  --danger: #ff6b9d;
+  --plot-fg: var(--text);
+  --plot-muted: #3a3a3a;
+  --plot-accent: var(--primary);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.site-header {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.site-header .container {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 52px;
+}
+.site-header a { color: var(--muted); text-decoration: none; }
+.site-header a:hover, .site-header a[aria-current] { color: var(--text); }
+.site-header .brand { color: var(--text); font-weight: 600; }
+.site-header nav { display: flex; gap: 16px; }
+
+main { padding-top: 24px; padding-bottom: 48px; }
+
+.prose { max-width: 760px; }
+.prose a { color: var(--primary); }
+.prose table, .history { border-collapse: collapse; }
+.prose th, .prose td, .history th, .history td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.prose pre, .payload {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  overflow-x: auto;
+  font: 13px/1.45 ui-monospace, monospace;
+}
+.prose code { font-family: ui-monospace, monospace; }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 24px;
+  margin-top: 24px;
+}
+.panel h2 { margin: 0 0 16px; font-size: 18px; }
+
+.file { display: flex; flex-direction: column; gap: 4px; color: var(--muted); max-width: 420px; }
+.file code { font-family: ui-monospace, monospace; color: var(--text); }
+
+input {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.hint { color: var(--muted); }
+
+.toggles { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 16px 0; }
+.toggle { display: flex; gap: 16px; border: 0; padding: 0; margin: 0; }
+.toggle legend { float: left; color: var(--muted); margin-right: 4px; padding: 0; }
+.toggle label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.toggle label:has(input:disabled) { color: var(--muted); cursor: default; }
+
+/*
+ * Combined: the plot sits in the middle column; the side columns have equal widths, so the
+ * plot is centered, and the info fills the left one, so it never overlaps the plot.
+ * Per eye: the info runs across the top and the two plots share the full width below.
+ */
+.chart {
+  --info-width: 220px;
+  display: grid;
+  grid-template-columns: minmax(var(--info-width), 1fr) minmax(0, 680px) minmax(var(--info-width), 1fr);
+  grid-template-areas: "info plots ." "legend legend legend";
+  gap: 16px 24px;
+  background: #fff;
+  color: #0f0f0f;
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 24px;
+}
+.chart.per-eye { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "plots" "legend"; }
+.chart-side { grid-area: info; align-self: start; min-width: 0; }
+.chart-info { margin: 0; font-variant-numeric: tabular-nums; }
+.chart-info div { margin-bottom: 10px; }
+.chart-info dt { color: #555; font-size: 12px; }
+.chart-info dd { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.chart.per-eye .chart-info { display: flex; flex-wrap: wrap; gap: 0 32px; }
+
+.edits { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+.chart.per-eye .edits { max-width: 560px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { display: flex; justify-content: space-between; gap: 8px; color: #555; font-size: 12px; }
+.field-note { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.field input,
+.field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #0f0f0f;
+  background: #fff;
+  border: 1px solid #c8c8c8;
+  border-radius: 6px;
+}
+.field textarea {
+  resize: none;
+  /* Grows to fit all 100 characters instead of scrolling; rows="4" is the fallback. */
+  field-sizing: content;
+  min-height: calc(3lh + 18px);
+  overflow-wrap: anywhere;
+}
+.field input:focus-visible,
+.field textarea:focus-visible { outline: 2px solid #00a383; outline-offset: 1px; border-color: #00a383; }
+.edits button {
+  align-self: flex-start;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: #0f0f0f;
+  background: #fff;
+  border: 1px solid #c8c8c8;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.edits button:hover { border-color: #888; }
+.plots { grid-area: plots; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.chart.per-eye .plots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.plots figure { margin: 0; }
+.plots figcaption { text-align: center; font-weight: 600; font-size: 16px; margin-top: 4px; }
+.fov-plot { display: block; width: 100%; height: auto; font-family: ui-monospace, monospace; }
+.fov-plot .fov { fill: #00d4aa; fill-opacity: 0.55; stroke: #00a383; stroke-width: 2; }
+.fov-plot .ring { fill: none; stroke: #1a1a1a; stroke-opacity: 0.25; }
+.fov-plot .ring-major { fill: none; stroke: #1a1a1a; stroke-opacity: 0.55; stroke-width: 2; }
+.fov-plot .frame { fill: none; stroke: #1a1a1a; stroke-opacity: 0.5; }
+.fov-plot .leader { stroke: #0f0f0f; stroke-opacity: 0.7; stroke-dasharray: 6 5; }
+.fov-plot .label { fill: #0f0f0f; font-size: 21px; font-weight: 600; }
+.fov-plot .value { fill: #0f0f0f; font-size: 16px; }
+.fov-plot .ring-label { fill: #555; font-size: 14px; }
+.fov-plot .dot { fill: #0f0f0f; }
+.fov-plot .max { fill: none; stroke: #c2410c; stroke-width: 2; stroke-linejoin: round; }
+/* Overlaid: left blue, right purple, seen by both in the FOV green. */
+.fov-plot .fov-left { fill: #2563eb; fill-opacity: 0.18; }
+.fov-plot .fov-right { fill: #9333ea; fill-opacity: 0.18; }
+.fov-plot .fov-shared { fill: #00d4aa; fill-opacity: 0.55; }
+.fov-plot .outline-left { fill: none; stroke: #2563eb; stroke-width: 2; }
+.fov-plot .outline-right { fill: none; stroke: #9333ea; stroke-width: 2; }
+.fov-plot .dot-left { fill: #2563eb; }
+.fov-plot .dot-right { fill: #9333ea; }
+.fov-plot .max-left, .fov-plot .max-right { fill: none; stroke-width: 2; stroke-dasharray: 8 5; stroke-linejoin: round; }
+.fov-plot .max-left { stroke: #2563eb; }
+.fov-plot .max-right { stroke: #9333ea; }
+.fov-plot .label .left { fill: #2563eb; }
+.fov-plot .label .right { fill: #9333ea; }
+.fov-plot .label .sep { fill: #888; font-weight: 400; }
+
+.legend { grid-area: legend; display: flex; flex-wrap: wrap; gap: 8px 20px; list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend .swatch { width: 12px; height: 12px; background: #000; }
+.legend .swatch.fov { background: rgb(0 212 170 / 0.55); border: 1px solid #00a383; }
+.legend .line { width: 28px; border-top: 1px solid rgb(26 26 26 / 0.25); }
+.legend .line.major { border-top: 2px solid rgb(26 26 26 / 0.55); }
+.legend .line.max { border-top: 2px solid #c2410c; }
+.legend .swatch.left { background: rgb(37 99 235 / 0.18); border: 1px solid #2563eb; }
+.legend .swatch.right { background: rgb(147 51 234 / 0.18); border: 1px solid #9333ea; }
+.legend .line.max-left { width: 14px; border-top: 2px dashed #2563eb; }
+.legend .line.max-right { width: 14px; border-top: 2px dashed #9333ea; }
+
+.payload { margin: 0 0 24px; }
+
+.history { width: 100%; margin-bottom: 16px; }
+.history th { color: var(--muted); font-weight: 500; }
+.history tbody tr { cursor: pointer; }
+.history tbody tr:hover { background: #202020; }
+.history tbody tr.selected { background: #232323; }
+.history td { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1000px) {
+  .chart { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "plots" "legend"; }
+  .chart .chart-info { display: flex; flex-wrap: wrap; gap: 0 32px; }
+}
+
+@media (max-width: 720px) {
+  .chart.per-eye .plots { grid-template-columns: 1fr; }
+  .history thead { display: none; }
+  .history tr { display: grid; grid-template-columns: 1fr 1fr; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .history td { border: 0; padding: 2px 0; }
+}

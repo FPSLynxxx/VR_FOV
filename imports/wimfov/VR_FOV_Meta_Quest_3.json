@@ -1,0 +1,52 @@
+[
+  {
+    "id": "wimfov-5fa4bdc5",
+    "createdAt": "2023-10-11T23:40:19Z",
+    "payloads": [
+      {
+        "values": "39,53,54,39,46,59,46,39,42,50,58,55,50,39,41,38",
+        "model": "Meta Quest 3",
+        "family": "Unknown",
+        "ipd": 6250,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "40,39,54,53,41,45,59,45,39,41,39,50,55,57,49,42",
+        "model": "Meta Quest 3",
+        "family": "Unknown",
+        "ipd": 6250,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "40,53,54,53,46,59,59,45,42,50,58,55,55,57,49,42",
+        "model": "Meta Quest 3",
+        "family": "Unknown",
+        "ipd": 6250,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 78,
+      "percent": 73.6
+    },
+    "sphereCoverage": {
+      "left": 16.0,
+      "right": 16.0,
+      "both": 18.8
+    },
+    "notes": "Quest 3",
+    "reportedModel": "Oculus Quest2",
+    "submission": {
+      "status": "local"
+    }
+  }
+]

@@ -1,0 +1,11 @@
+.git/
+node_modules/
+public/
+dist/
+app/
+imports/
+packaging/
+scripts/
+tests/
+.hugo_build.lock
+resources/_gen/

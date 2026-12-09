@@ -1,0 +1,198 @@
+[
+  {
+    "id": "wimfov-1bd5b7e0",
+    "createdAt": "2023-11-15T19:16:38Z",
+    "payloads": [
+      {
+        "values": "50,54,54,42,54,55,44,47,52,54,55,55,51,43,45,48",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6298,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "51,42,53,53,47,45,54,54,48,46,42,51,54,54,53,54",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6298,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "51,54,54,53,54,55,54,54,52,54,55,55,54,54,53,54",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6298,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 84,
+      "percent": 78.5
+    },
+    "sphereCoverage": {
+      "left": 18.1,
+      "right": 18.0,
+      "both": 20.4
+    },
+    "notes": "Index | Normal | Furthest eye relief",
+    "submission": {
+      "status": "local"
+    }
+  },
+  {
+    "id": "wimfov-f8824e2e",
+    "createdAt": "2023-11-15T19:20:38Z",
+    "payloads": [
+      {
+        "values": "51,54,54,42,55,56,43,46,54,55,56,55,51,41,45,49",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6597,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "49,42,52,53,46,43,55,54,48,45,40,51,54,55,53,54",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6597,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "51,54,54,53,55,56,55,54,54,55,56,55,54,55,53,54",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6597,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 84,
+      "percent": 78.5
+    },
+    "sphereCoverage": {
+      "left": 18.3,
+      "right": 17.7,
+      "both": 20.8
+    },
+    "notes": "Index | Extra FOV IPD(66mm) | Furthest eye relief",
+    "submission": {
+      "status": "local"
+    }
+  },
+  {
+    "id": "wimfov-8f2957c6",
+    "createdAt": "2023-11-15T19:32:07Z",
+    "payloads": [
+      {
+        "values": "52,54,54,42,60,56,47,49,56,57,56,56,52,44,47,49",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6597,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "54,42,55,54,50,47,56,56,52,47,44,52,56,56,56,55",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6597,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "54,54,55,54,60,56,56,56,56,57,56,56,56,56,56,55",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 6597,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 84,
+      "percent": 77.8
+    },
+    "sphereCoverage": {
+      "left": 19.3,
+      "right": 19.3,
+      "both": 21.9
+    },
+    "notes": "Index | Extra FOV IPD(66mm) | Min Eye relief",
+    "submission": {
+      "status": "local"
+    }
+  },
+  {
+    "id": "wimfov-fb06830f",
+    "createdAt": "2025-07-07T08:41:37Z",
+    "payloads": [
+      {
+        "values": "55,56,56,43,65,65,51,54,60,62,63,60,56,47,52,53",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 7650,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "55,43,56,55,55,52,65,64,56,52,47,57,60,62,62,60",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 7650,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "55,56,56,55,65,65,65,64,60,62,63,60,60,62,62,60",
+        "model": "Index",
+        "family": "Unknown",
+        "ipd": 7650,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 86,
+      "percent": 77.5
+    },
+    "sphereCoverage": {
+      "left": 22.3,
+      "right": 22.4,
+      "both": 25.5
+    },
+    "notes": "Index | NO HAM | 70mm | Min Eye Relief",
+    "submission": {
+      "status": "local"
+    }
+  }
+]

@@ -1,0 +1,60 @@
+{{ define "main" }}
+<div class="prose">{{ .Content }}</div>
+
+<section class="panel" aria-labelledby="results-title">
+  <h2 id="results-title">Results</h2>
+  <label class="file">Open one or more <code>VR_FOV_*.json</code> files
+    <input id="results-file" type="file" accept=".json,application/json" multiple>
+  </label>
+  <p id="load-status" class="hint" role="status"></p>
+  <div id="result-view" hidden>
+    <div class="toggles">
+      <fieldset id="gaze-toggle" class="toggle">
+        <legend>FOV</legend>
+        <label><input type="radio" name="gaze" value="fixed" checked> Straight ahead</label>
+        <label><input type="radio" name="gaze" value="follow"> Angular</label>
+      </fieldset>
+      <fieldset id="view-toggle" class="toggle">
+        <legend>View</legend>
+        <label><input type="radio" name="view" value="combined" checked> Combined</label>
+        <label><input type="radio" name="view" value="per-eye"> Per eye</label>
+        <label><input type="radio" name="view" value="overlaid"> Overlaid</label>
+        <label><input type="checkbox" id="show-max" name="show-max"> Theoretical max FOV</label>
+      </fieldset>
+    </div>
+    <div id="chart" class="chart">
+      <div class="chart-side">
+        <dl id="chart-info" class="chart-info"></dl>
+        <div class="edits">
+          <div class="field">
+            <label for="model">Headset name <span id="model-reported" class="field-note"></span></label>
+            <input id="model" type="text" maxlength="64" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="notes">Notes <span id="notes-count" class="field-note"></span></label>
+            <textarea id="notes" maxlength="100" rows="4" placeholder="Facial interface, lens position, settings"></textarea>
+          </div>
+          <button id="file-save" type="button" hidden></button>
+        </div>
+      </div>
+      <div id="plots" class="plots"></div>
+      <ul id="legend" class="legend"></ul>
+    </div>
+    <pre id="payload" class="payload"></pre>
+  </div>
+  <table id="history" class="history" hidden>
+    <thead>
+      <tr><th>Date</th><th>Model</th><th>Method</th><th>Horizontal</th><th>Vertical</th><th>Stereo overlap</th><th>Sphere</th><th>Database</th></tr>
+    </thead>
+    <tbody id="history-body"></tbody>
+  </table>
+</section>
+{{ end }}
+
+{{ define "scripts" }}
+{{ $opts := dict "targetPath" "js/app.js" "format" "esm" "target" "es2022" "minify" hugo.IsProduction }}
+{{ if not hugo.IsProduction }}{{ $opts = merge $opts (dict "sourceMap" "inline") }}{{ end }}
+{{ with resources.Get "ts/main.ts" | js.Build $opts | fingerprint }}
+<script type="module" src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}"></script>
+{{ end }}
+{{ end }}

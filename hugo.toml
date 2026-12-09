@@ -1,0 +1,14 @@
+baseURL = "/"
+title = "VR FOV"
+locale = "en-US"
+disableKinds = ["taxonomy", "term", "rss", "sitemap"]
+
+[[menus.main]]
+  name = "Results"
+  pageRef = "/"
+  weight = 1
+
+[[menus.main]]
+  name = "Data format"
+  pageRef = "/format"
+  weight = 2

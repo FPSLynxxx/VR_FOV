@@ -1,0 +1,16 @@
+node_modules/
+public/
+dist/
+resources/_gen/
+.hugo_build.lock
+app/target/
+
+# Local runtime & secrets
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.tmp
+vr_fov_config.json

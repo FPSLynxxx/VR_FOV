@@ -1,0 +1,152 @@
+[
+  {
+    "id": "wimfov-ab1dc186",
+    "createdAt": "2025-10-16T06:04:33Z",
+    "payloads": [
+      {
+        "values": "49,69,53,43,65,62,45,47,55,69,66,56,50,42,46,48",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6381,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "49,44,53,63,47,47,58,64,48,46,44,51,55,61,64,55",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6381,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "49,69,53,63,65,62,58,64,55,69,66,56,55,61,64,55",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6381,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 87,
+      "percent": 65.9
+    },
+    "sphereCoverage": {
+      "left": 21.0,
+      "right": 20.2,
+      "both": 25.3
+    },
+    "notes": "Crystal Super 50PPD Ultrawide PP 1.42.1",
+    "reportedModel": "Pimax Crystal",
+    "submission": {
+      "status": "local"
+    }
+  },
+  {
+    "id": "wimfov-701e7543",
+    "createdAt": "2025-10-16T06:12:55Z",
+    "payloads": [
+      {
+        "values": "52,67,57,45,66,63,48,51,58,67,65,59,53,45,49,51",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6381,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "52,46,57,64,51,52,62,63,51,49,48,55,60,63,64,58",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6381,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "52,67,57,64,66,63,62,63,58,67,65,59,60,63,64,58",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6381,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 91,
+      "percent": 69.5
+    },
+    "sphereCoverage": {
+      "left": 22.3,
+      "right": 22.1,
+      "both": 26.4
+    },
+    "notes": "Crystal Super 50PPD Ultrawide PP 1.41.2",
+    "reportedModel": "Pimax Crystal",
+    "submission": {
+      "status": "local"
+    }
+  },
+  {
+    "id": "wimfov-5df14752",
+    "createdAt": "2025-10-24T15:04:22Z",
+    "payloads": [
+      {
+        "values": "51,65,56,47,64,62,49,51,57,65,65,59,53,45,50,51",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6332,
+        "zoom": 1000,
+        "eye": "left",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "51,47,55,62,51,49,59,62,50,49,47,53,57,61,62,59",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6332,
+        "zoom": 1000,
+        "eye": "right",
+        "gaze": "fixed",
+        "points": 16
+      },
+      {
+        "values": "51,65,56,62,64,62,59,62,57,65,65,59,57,61,62,59",
+        "model": "Pimax Crystal Super",
+        "family": "Unknown",
+        "ipd": 6332,
+        "zoom": 1000,
+        "eye": "both",
+        "gaze": "fixed",
+        "points": 16
+      }
+    ],
+    "stereoOverlap": {
+      "degrees": 94,
+      "percent": 74.0
+    },
+    "sphereCoverage": {
+      "left": 22.0,
+      "right": 21.2,
+      "both": 25.3
+    },
+    "notes": "Crystal Super 50PPD Ultrawide PP 1.43.1",
+    "reportedModel": "Pimax Crystal",
+    "submission": {
+      "status": "local"
+    }
+  }
+]

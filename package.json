@@ -1,0 +1,19 @@
+{
+  "name": "vr-fov",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Viewer and data-format docs for the VR FOV OpenVR app (WIMFOV-compatible)",
+  "type": "module",
+  "scripts": {
+    "dev": "hugo server",
+    "build": "hugo --minify --environment production --cleanDestinationDir",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "hugo-extended": "^0.170.1",
+    "typescript": "^6.0.2"
+  }
+}

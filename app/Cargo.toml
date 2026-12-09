@@ -1,0 +1,22 @@
+[package]
+name = "vr-fov"
+version = "0.1.0"
+edition = "2024"
+description = "Measures the field of view you see in a SteamVR headset; WIMFOV-compatible results"
+publish = false
+
+[dependencies]
+glow = "0.16"
+glutin = "0.32"
+glutin-winit = "0.5"
+humantime = "2"
+libloading = "0.8"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", features = ["json"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+winit = "0.30"
+
+[profile.release]
+strip = true
