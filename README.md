@@ -1,5 +1,8 @@
 # VR FOV
 
+### Disclaimer
+## This is not designed to replace WIMFOV, It is meant as a local and or hosted backup in case WIMFOV ever goes down hence data compatibility.
+
 Measure the field of view (FOV) you actually see in a SteamVR headset in the
 [WIMFOV](https://boll.itch.io/wimfov)-compatible JSON format, inspect and compare sessions in a
 local or hosted web viewer, package a zero-dependency Windows release `.zip`, and optionally collect
