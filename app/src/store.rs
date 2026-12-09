@@ -723,13 +723,16 @@ mod tests {
         let vals = [[45; POINT_COUNT]; 2];
         let rec = Record::new(&vals, Gaze::Fixed, 16, "Index", 0.063, None);
 
-        // Malicious remote_id with control chars / spaces is dropped.
+        // Malicious remote_id with control chars / spaces is dropped, and malformed upload_token
+        // with CRLF is ignored rather than injected into HTTP headers.
         let (url, handle) = spawn_mock_server(vec![
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 26\r\nConnection: close\r\n\r\n{\"id\":\"bad id\\r\\ninject\"}",
         ]);
-        let res = submit_with_policy(&url, "r3", &rec.payloads, None, false, &[]);
+        let res = submit_with_policy(&url, "r3", &rec.payloads, Some("bad\r\nX-Evil: 1"), false, &[]);
         assert_eq!(res, Ok(None));
-        handle.join().unwrap();
+        let reqs = handle.join().unwrap();
+        assert!(!reqs[0].to_ascii_lowercase().contains("x-evil"));
+        assert!(!reqs[0].to_ascii_lowercase().contains("authorization:"));
     }
 
     #[test]

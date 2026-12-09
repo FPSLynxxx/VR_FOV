@@ -139,6 +139,9 @@ func OpenStore(dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("init schema: %w", err)
 	}
+	if dbPath != ":memory:" {
+		_ = os.Chmod(dbPath, 0o600)
+	}
 	return &Store{db: db}, nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -44,13 +45,10 @@ func (a *App) isHTTPS(r *http.Request) bool {
 	return a.cfg.TrustProxy && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-// sameOriginCheck defends cookie-authenticated mutating endpoints against CSRF.
+// sameOriginCheck defends cookie-authenticated mutating endpoints against CSRF (fail-closed).
 func sameOriginCheck(r *http.Request) bool {
 	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
-		if sfs == "same-origin" || sfs == "none" {
-			return true
-		}
-		return false
+		return sfs == "same-origin" || sfs == "none"
 	}
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
 		u, err := url.Parse(origin)
@@ -59,8 +57,60 @@ func sameOriginCheck(r *http.Request) bool {
 		}
 		return strings.EqualFold(u.Host, r.Host)
 	}
-	// Non-browser API/test requests without Origin/Sec-Fetch-Site headers.
+	return false
+}
+
+func (a *App) allowAuthRequest(w http.ResponseWriter, r *http.Request) bool {
+	if a.authLimiter == nil {
+		return true
+	}
+	if allowed, retryAfter := a.authLimiter.Allow(a.clientIP(r), time.Now()); !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+		return false
+	}
 	return true
+}
+
+func isDiscordSnowflake(s string) bool {
+	if len(s) < 15 || len(s) > 25 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeUsername(raw string) string {
+	var b strings.Builder
+	count := 0
+	for _, r := range strings.TrimSpace(raw) {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+		count++
+		if count >= 64 {
+			break
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return "Discord User"
+	}
+	return out
+}
+
+func noRedirectHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 func (a *App) currentSessionUser(r *http.Request) (SessionUser, string, bool) {
@@ -78,6 +128,9 @@ func (a *App) currentSessionUser(r *http.Request) (SessionUser, string, bool) {
 }
 
 func (a *App) handleDiscordLogin(w http.ResponseWriter, r *http.Request) {
+	if !a.allowAuthRequest(w, r) {
+		return
+	}
 	if !a.discordConfigured() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Discord login is not configured"})
 		return
@@ -110,6 +163,9 @@ func (a *App) handleDiscordLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleDiscordCallback(w http.ResponseWriter, r *http.Request) {
+	if !a.allowAuthRequest(w, r) {
+		return
+	}
 	if !a.discordConfigured() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Discord login is not configured"})
 		return
@@ -191,7 +247,7 @@ func (a *App) exchangeDiscordCode(ctx context.Context, code string) (string, err
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := noRedirectHTTPClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
@@ -221,7 +277,7 @@ func fetchDiscordUser(ctx context.Context, accessToken string) (SessionUser, err
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/json")
 
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := noRedirectHTTPClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return SessionUser{}, err
@@ -239,20 +295,20 @@ func fetchDiscordUser(ctx context.Context, accessToken string) (SessionUser, err
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&body); err != nil {
 		return SessionUser{}, err
 	}
-	if body.ID == "" {
-		return SessionUser{}, errors.New("missing discord user id")
+	if !isDiscordSnowflake(body.ID) {
+		return SessionUser{}, errors.New("invalid discord user id")
 	}
 	name := strings.TrimSpace(body.GlobalName)
 	if name == "" {
 		name = strings.TrimSpace(body.Username)
 	}
-	if name == "" {
-		name = "Discord User"
-	}
-	return SessionUser{DiscordID: body.ID, Username: name}, nil
+	return SessionUser{DiscordID: body.ID, Username: sanitizeUsername(name)}, nil
 }
 
 func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if !a.allowAuthRequest(w, r) {
+		return
+	}
 	if !sameOriginCheck(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request blocked"})
 		return
@@ -297,6 +353,9 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleMySubmissions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if !a.allowAuthRequest(w, r) {
+		return
+	}
 	user, _, ok := a.currentSessionUser(r)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in with Discord required"})
@@ -315,6 +374,9 @@ func (a *App) handleMySubmissions(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleDeleteFOV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if !a.allowAuthRequest(w, r) {
+		return
+	}
 	if !sameOriginCheck(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request blocked"})
 		return
@@ -345,6 +407,9 @@ func (a *App) handleDeleteFOV(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleRotateToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if !a.allowAuthRequest(w, r) {
+		return
+	}
 	if !sameOriginCheck(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request blocked"})
 		return
@@ -372,6 +437,9 @@ func (a *App) handleRotateToken(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if !a.allowAuthRequest(w, r) {
+		return
+	}
 	if !sameOriginCheck(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request blocked"})
 		return

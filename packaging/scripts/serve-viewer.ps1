@@ -157,6 +157,8 @@ try {
             $response.StatusCode = 200
             $response.ContentType = $contentType
             $response.Headers["Cache-Control"] = "no-cache"
+            $response.Headers["X-Content-Type-Options"] = "nosniff"
+            $response.Headers["X-Frame-Options"] = "DENY"
             $response.ContentLength64 = $bytes.Length
             if ($request.HttpMethod -ne "HEAD") {
                 $response.OutputStream.Write($bytes, 0, $bytes.Length)

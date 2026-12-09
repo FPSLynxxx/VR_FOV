@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -39,6 +41,7 @@ type App struct {
 	store       *Store
 	limiter     *RateLimiter
 	readLimiter *RateLimiter
+	authLimiter *RateLimiter
 }
 
 func loadConfig() ServerConfig {
@@ -99,11 +102,33 @@ func (a *App) routes() http.Handler {
 
 	if a.cfg.StaticDir != "" {
 		if info, err := os.Stat(a.cfg.StaticDir); err == nil && info.IsDir() {
-			mux.Handle("/", http.FileServer(http.Dir(a.cfg.StaticDir)))
+			mux.Handle("/", safeStaticHandler(a.cfg.StaticDir))
 		}
 	}
 
 	return securityHeaders(mux)
+}
+
+// safeStaticHandler serves static files while blocking dotfiles and directory listings.
+func safeStaticHandler(rootDir string) http.Handler {
+	fs := http.FileServer(http.Dir(rootDir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clean := path.Clean("/" + r.URL.Path)
+		for _, seg := range strings.Split(clean, "/") {
+			if strings.HasPrefix(seg, ".") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		target := filepath.Join(rootDir, filepath.FromSlash(clean))
+		if info, err := os.Stat(target); err == nil && info.IsDir() {
+			if _, err := os.Stat(filepath.Join(target, "index.html")); err != nil {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		fs.ServeHTTP(w, r)
+	})
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -112,6 +137,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
@@ -200,7 +227,15 @@ func (a *App) handleSubmitFOV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, created, err := a.store.InsertSubmission(ctx, idempotencyKey, ownerDiscordID, validated, a.hashIP(clientIP))
+	submitterHash := a.hashIP(clientIP)
+	// Scope Idempotency-Key per owner (or anonymous submitter hash) so another client cannot
+	// collide on a predictable key to discover someone else's unlisted capability ID.
+	scopedKey := "a:" + submitterHash + ":" + idempotencyKey
+	if ownerDiscordID != "" {
+		scopedKey = "u:" + ownerDiscordID + ":" + idempotencyKey
+	}
+
+	id, created, err := a.store.InsertSubmission(ctx, scopedKey, ownerDiscordID, validated, submitterHash)
 	if err != nil {
 		log.Printf("insert error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store submission"})
@@ -253,15 +288,18 @@ func (a *App) handleGetFOV(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) clientIP(r *http.Request) string {
 	if a.cfg.TrustProxy {
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			// Caddy appends the immediate client IP; take the first entry if behind single trusted proxy.
-			parts := strings.Split(xff, ",")
-			if candidate := strings.TrimSpace(parts[0]); net.ParseIP(candidate) != nil {
-				return candidate
-			}
-		}
+		// Prefer X-Real-IP overwritten by Caddy from {remote_host}; never trust client-supplied
+		// leftmost X-Forwarded-For entries.
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
 			return xri
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				if candidate := strings.TrimSpace(parts[i]); net.ParseIP(candidate) != nil {
+					return candidate
+				}
+			}
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -301,6 +339,7 @@ func main() {
 		store:       store,
 		limiter:     NewRateLimiter(cfg.RateLimitMax, cfg.RateLimitWindow),
 		readLimiter: NewRateLimiter(60, time.Minute),
+		authLimiter: NewRateLimiter(20, time.Minute),
 	}
 
 	srv := &http.Server{

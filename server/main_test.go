@@ -27,6 +27,7 @@ func newTestApp(t *testing.T, rateLimit int) *App {
 		store:       store,
 		limiter:     NewRateLimiter(rateLimit, time.Hour),
 		readLimiter: NewRateLimiter(60, time.Minute),
+		authLimiter: NewRateLimiter(30, time.Minute),
 	}
 }
 
@@ -152,8 +153,18 @@ func TestDiscordOwnershipAndDelete(t *testing.T) {
 		t.Fatalf("CreateSession bob: %v", err)
 	}
 
-	// Alice generates a personal upload token for vr-fov.exe.
+	// CSRF fail-closed: missing Sec-Fetch-Site/Origin must be rejected (403).
+	csrfReq := httptest.NewRequest(http.MethodPost, "/api/me/token", nil)
+	csrfReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "alice-sess"})
+	csrfRec := httptest.NewRecorder()
+	h.ServeHTTP(csrfRec, csrfReq)
+	if csrfRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when CSRF headers missing, got %d", csrfRec.Code)
+	}
+
+	// Alice generates a personal upload token for vr-fov.exe (same-origin).
 	tokReq := httptest.NewRequest(http.MethodPost, "/api/me/token", nil)
+	tokReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	tokReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "alice-sess"})
 	tokRec := httptest.NewRecorder()
 	h.ServeHTTP(tokRec, tokReq)
@@ -172,7 +183,7 @@ func TestDiscordOwnershipAndDelete(t *testing.T) {
 	upReq := httptest.NewRequest(http.MethodPost, "/api/fov", bytes.NewReader(body))
 	upReq.Header.Set("Content-Type", "application/json")
 	upReq.Header.Set("Authorization", "Bearer "+token)
-	upReq.Header.Set("Idempotency-Key", "vr-fov-alice-1")
+	upReq.Header.Set("Idempotency-Key", "vr-fov-shared-key")
 	upRec := httptest.NewRecorder()
 	h.ServeHTTP(upRec, upReq)
 	if upRec.Code != http.StatusCreated {
@@ -181,6 +192,19 @@ func TestDiscordOwnershipAndDelete(t *testing.T) {
 	var upResp map[string]string
 	_ = json.Unmarshal(upRec.Body.Bytes(), &upResp)
 	uploadID := upResp["id"]
+
+	// Cross-user Idempotency-Key isolation: another client using the same key MUST NOT get Alice's ID.
+	otherUpReq := httptest.NewRequest(http.MethodPost, "/api/fov", bytes.NewReader(body))
+	otherUpReq.RemoteAddr = "198.51.100.42:54321"
+	otherUpReq.Header.Set("Content-Type", "application/json")
+	otherUpReq.Header.Set("Idempotency-Key", "vr-fov-shared-key")
+	otherUpRec := httptest.NewRecorder()
+	h.ServeHTTP(otherUpRec, otherUpReq)
+	var otherResp map[string]string
+	_ = json.Unmarshal(otherUpRec.Body.Bytes(), &otherResp)
+	if otherResp["id"] == uploadID {
+		t.Fatalf("cross-user Idempotency-Key collision leaked Alice's ID %q", uploadID)
+	}
 
 	// Alice sees her upload in /api/me/submissions; Bob sees 0.
 	aliceListReq := httptest.NewRequest(http.MethodGet, "/api/me/submissions", nil)
@@ -195,6 +219,7 @@ func TestDiscordOwnershipAndDelete(t *testing.T) {
 
 	// Bob cannot delete Alice's upload (returns 404).
 	bobDelReq := httptest.NewRequest(http.MethodDelete, "/api/fov/"+uploadID, nil)
+	bobDelReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	bobDelReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "bob-sess"})
 	bobDelRec := httptest.NewRecorder()
 	h.ServeHTTP(bobDelRec, bobDelReq)
@@ -204,6 +229,7 @@ func TestDiscordOwnershipAndDelete(t *testing.T) {
 
 	// Alice can delete her own upload (204), and it is immediately gone (404).
 	aliceDelReq := httptest.NewRequest(http.MethodDelete, "/api/fov/"+uploadID, nil)
+	aliceDelReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	aliceDelReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "alice-sess"})
 	aliceDelRec := httptest.NewRecorder()
 	h.ServeHTTP(aliceDelRec, aliceDelReq)
