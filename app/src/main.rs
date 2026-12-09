@@ -99,6 +99,8 @@ struct Gfx {
 struct App {
     vr: OpenVr,
     model: String,
+    /// Optional renamed display name (from `vr_fov_config.json` alias or renamed results file).
+    display_model: Option<String>,
     config: Config,
     /// This headset's results file and its sessions, oldest first.
     results_path: PathBuf,
@@ -210,14 +212,15 @@ impl App {
             &self.vr.eye_to_head(Eye::Right),
         );
         let max = theoretical_max(&left, &right);
-        // A name given in the viewer sticks: new sessions of this headset use it too.
-        let renamed = self
-            .records
-            .iter()
-            .rev()
-            .find(|r| r.reported_model.as_deref() == Some(self.model.as_str()))
-            .and_then(|r| r.payloads.first())
-            .map(|p| p.model.clone());
+        // A name given in the viewer or `vr_fov_config.json` sticks: new sessions use it too.
+        let renamed = self.display_model.clone().or_else(|| {
+            self.records
+                .iter()
+                .rev()
+                .find(|r| r.reported_model.as_deref() == Some(self.model.as_str()))
+                .and_then(|r| r.payloads.first())
+                .map(|p| p.model.clone())
+        });
         let mut summaries = Vec::new();
         for (gaze, values) in results {
             let mut record = Record::new(
@@ -404,7 +407,10 @@ impl App {
                         MenuItem::MeasureBoth => "Measure straight-ahead and angular FOV".into(),
                         MenuItem::MeasureForward => "Measure straight-ahead FOV only".into(),
                         MenuItem::FastMeasure => {
-                            format!("Fast measure: {}", self.config.measure_points.name())
+                            format!(
+                                "Points per eye: {}   (Left / Right)",
+                                self.config.measure_points.name()
+                            )
                         }
                         MenuItem::Background => format!(
                             "Background: {}   (Left / Right)",
@@ -487,8 +493,13 @@ impl App {
                     Eyes::Right => "Right eye: the bar shows only in your right eye",
                     Eyes::Both => unreachable!("both eyes are combined, not measured"),
                 };
+                let calibration = match session.points() {
+                    4 => "4 points (cardinals only; 12 estimated)",
+                    8 => "8 points (cardinals + diagonals; 8 estimated)",
+                    _ => "16 points (full calibration)",
+                };
                 lines.extend([
-                    Line::new(Style::Item, format!("{eye} ({} points).", session.points())),
+                    Line::new(Style::Item, format!("{eye} — {calibration}.")),
                     Line::new(Style::Selected, "Press Enter to start"),
                     hint("Backspace: previous point    Esc: menu (discards this session)"),
                 ]);
@@ -498,10 +509,13 @@ impl App {
     }
 
     fn headset(&self) -> String {
-        let model = if self.model.is_empty() {
-            "Unknown headset"
-        } else {
-            &self.model
+        let model = match (&self.display_model, self.model.is_empty()) {
+            (Some(alias), false) if alias != &self.model => {
+                format!("{alias} (SteamVR: {})", self.model)
+            }
+            (Some(alias), _) => alias.clone(),
+            (None, false) => self.model.clone(),
+            (None, true) => "Unknown headset".into(),
         };
         format!("{model}, IPD {:.1} mm", self.ipd_meters() * 1000.0)
     }
@@ -678,12 +692,16 @@ fn entry_label(record: &Record) -> String {
         Gaze::Fixed => "Straight-ahead",
         Gaze::Follow => "Angular",
     };
+    let pts = both.map_or(POINT_COUNT as u32, |p| p.points);
     let state = match record.submission.status {
         Status::Local => "not sent",
         Status::Submitted => "submitted",
         Status::Failed => "failed",
     };
-    format!("{} UTC  {method}  {size}  {state}", time.replace('T', " "))
+    format!(
+        "{} UTC  {method} [{pts}pt]  {size}  {state}",
+        time.replace('T', " ")
+    )
 }
 
 /// Opens `url` in the default browser after verifying it is a valid `https://` URL.
@@ -750,12 +768,13 @@ fn run() -> Result<(), String> {
     let config = store::load_config()?;
     let vr = OpenVr::init()?;
     let model = vr.hmd_string(openvr::PROP_MODEL_NUMBER);
-    let results_path = store::exe_dir_file(&store::results_file_name(&model));
+    let (results_path, display_model) = store::resolve_results_path(&model, &config);
     let records = store::load_results(&results_path)?;
     let (submit_tx, submit_rx) = channel();
     let mut app = App {
         vr,
         model,
+        display_model,
         config,
         results_path,
         records,

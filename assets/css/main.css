@@ -171,6 +171,7 @@ input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .fov-plot .value { fill: #0f0f0f; font-size: 16px; }
 .fov-plot .ring-label { fill: #555; font-size: 14px; }
 .fov-plot .dot { fill: #0f0f0f; }
+.fov-plot .dot-est { fill: #fff; stroke: #0f0f0f; stroke-width: 1.8; stroke-dasharray: 2 1.5; }
 .fov-plot .max { fill: none; stroke: #c2410c; stroke-width: 2; stroke-linejoin: round; }
 /* Overlaid: left blue, right purple, seen by both in the FOV green. */
 .fov-plot .fov-left { fill: #2563eb; fill-opacity: 0.18; }
@@ -180,6 +181,8 @@ input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .fov-plot .outline-right { fill: none; stroke: #9333ea; stroke-width: 2; }
 .fov-plot .dot-left { fill: #2563eb; }
 .fov-plot .dot-right { fill: #9333ea; }
+.fov-plot .dot-est-left { fill: #fff; stroke: #2563eb; stroke-width: 1.8; stroke-dasharray: 2 1.5; }
+.fov-plot .dot-est-right { fill: #fff; stroke: #9333ea; stroke-width: 1.8; stroke-dasharray: 2 1.5; }
 .fov-plot .max-left, .fov-plot .max-right { fill: none; stroke-width: 2; stroke-dasharray: 8 5; stroke-linejoin: round; }
 .fov-plot .max-left { stroke: #2563eb; }
 .fov-plot .max-right { stroke: #9333ea; }
@@ -198,6 +201,30 @@ input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .legend .swatch.right { background: rgb(147 51 234 / 0.18); border: 1px solid #9333ea; }
 .legend .line.max-left { width: 14px; border-top: 2px dashed #2563eb; }
 .legend .line.max-right { width: 14px; border-top: 2px dashed #9333ea; }
+.legend .dot-swatch { width: 8px; height: 8px; border-radius: 50%; background: var(--fg); }
+.legend .dot-swatch.est { background: transparent; border: 1.5px dashed var(--fg); }
+
+.toggle select {
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+
+.cal-badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cal-badge.cal-16 { background: rgb(0 212 170 / 0.18); color: #2dd4bf; border: 1px solid rgb(0 212 170 / 0.45); }
+.cal-badge.cal-8 { background: rgb(59 130 246 / 0.18); color: #60a5fa; border: 1px solid rgb(59 130 246 / 0.45); }
+.cal-badge.cal-4 { background: rgb(245 158 11 / 0.18); color: #fbbf24; border: 1px solid rgb(245 158 11 / 0.45); }
 
 .payload { margin: 0 0 24px; }
 

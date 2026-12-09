@@ -1,5 +1,6 @@
 //! Results and settings, as JSON files next to the executable.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -13,7 +14,9 @@ use crate::fov::{
 use crate::frustum::TheoreticalMax;
 use crate::render::Background;
 
-/// Results files are `VR_FOV_<suffix>.json`, one per headset model.
+/// Results files live in `results/VR_FOV_<suffix>.json` next to the executable (with
+/// automatic migration from legacy top-level `VR_FOV_<suffix>.json` files).
+pub const RESULTS_DIR: &str = "results";
 pub const RESULTS_PREFIX: &str = "VR_FOV_";
 pub const CONFIG_FILE: &str = "vr_fov_config.json";
 
@@ -46,6 +49,10 @@ pub struct Config {
     /// Points measured per eye; the fast sets estimate the rest. A former boolean
     /// `fastMeasure` is ignored (unknown fields are skipped).
     pub measure_points: PointSet,
+    /// Optional mapping from SteamVR's reported model name to a preferred headset name
+    /// (e.g. `"Oculus Quest2" -> "Meta Quest 3"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_aliases: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +181,11 @@ fn load<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, String
 }
 
 fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
     let text = serde_json::to_string_pretty(value).expect("serializable");
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text)
@@ -218,6 +230,97 @@ pub fn load_results(path: &Path) -> Result<Vec<Record>, String> {
 
 pub fn save_results(path: &Path, records: &[Record]) -> Result<(), String> {
     save(path, &records)
+}
+
+/// Resolves the per-headset results file under `<exe_dir>/results/VR_FOV_<model>.json`.
+///
+/// Resolution order:
+/// 1. Explicit `config.model_aliases[reported_model]` if configured.
+/// 2. Existing file in `results/VR_FOV_*.json` whose records carry `reportedModel == reported_model`
+///    (when uniquely matched, e.g. after renaming a headset in the viewer).
+/// 3. Default `results/VR_FOV_<reported_model>.json`.
+///
+/// If a legacy `<exe_dir>/VR_FOV_<file>.json` exists and the `results/` target does not yet
+/// exist, it is migrated into `results/` automatically.
+pub fn resolve_results_path(reported_model: &str, config: &Config) -> (PathBuf, Option<String>) {
+    let base_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_default();
+    resolve_results_path_in(&base_dir, reported_model, config)
+}
+
+pub fn resolve_results_path_in(
+    base_dir: &Path,
+    reported_model: &str,
+    config: &Config,
+) -> (PathBuf, Option<String>) {
+    let results_dir = base_dir.join(RESULTS_DIR);
+
+    // 1. Explicit alias in vr_fov_config.json
+    if let Some(alias) = config
+        .model_aliases
+        .get(reported_model)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        let file_name = results_file_name(alias);
+        let target = results_dir.join(&file_name);
+        migrate_legacy_file(base_dir, &file_name, &target);
+        return (target, Some(alias.to_owned()));
+    }
+
+    // 2. Auto-detect a uniquely matching renamed file in results/ (e.g. VR_FOV_Meta_Quest_3.json
+    //    carrying reportedModel == "Oculus Quest2").
+    if !reported_model.is_empty()
+        && let Ok(entries) = std::fs::read_dir(&results_dir)
+    {
+        let mut matches: Vec<(PathBuf, String)> = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.starts_with(RESULTS_PREFIX) || !name.ends_with(".json") {
+                continue;
+            }
+            if let Ok(records) = load_results(&path)
+                && let Some(renamed) = records
+                    .iter()
+                    .rev()
+                    .find(|r| r.reported_model.as_deref() == Some(reported_model))
+                    .and_then(|r| r.payloads.first())
+                    .map(|p| p.model.clone())
+            {
+                matches.push((path, renamed));
+            }
+        }
+        if matches.len() == 1 {
+            let (path, renamed) = matches.pop().unwrap();
+            return (path, Some(renamed));
+        }
+    }
+
+    // 3. Default per-headset file under results/, migrating legacy top-level file if present.
+    let file_name = results_file_name(reported_model);
+    let target = results_dir.join(&file_name);
+    migrate_legacy_file(base_dir, &file_name, &target);
+    (target, None)
+}
+
+fn migrate_legacy_file(base_dir: &Path, file_name: &str, target: &Path) {
+    if target.exists() {
+        return;
+    }
+    let legacy = base_dir.join(file_name);
+    if !legacy.is_file() {
+        return;
+    }
+    if let Some(parent) = target.parent()
+        && std::fs::create_dir_all(parent).is_ok()
+    {
+        let _ = std::fs::rename(&legacy, target);
+    }
 }
 
 /// Validates that `url` is a well-formed `https://` URL with a non-empty host, no embedded
@@ -603,6 +706,47 @@ mod tests {
         let res = submit_with_policy(&url, "r3", &rec.payloads, false, &[]);
         assert_eq!(res, Ok(None));
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn resolve_results_path_handles_legacy_migration_aliases_and_renamed_files() {
+        let tmp = std::env::temp_dir().join(format!(
+            "vr-fov-store-test-{}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        // 1. Legacy file directly next to exe migrates automatically into results/.
+        let legacy = tmp.join("VR_FOV_Index.json");
+        std::fs::write(&legacy, "[]").unwrap();
+        let (resolved, alias) = resolve_results_path_in(&tmp, "Index", &Config::default());
+        assert_eq!(resolved, tmp.join("results").join("VR_FOV_Index.json"));
+        assert_eq!(alias, None);
+        assert!(resolved.exists());
+        assert!(!legacy.exists());
+
+        // 2. Renamed file in results/ with reportedModel == "Oculus Quest2" is auto-detected.
+        let vals = [[45; POINT_COUNT]; 2];
+        let mut q3 = Record::new(&vals, Gaze::Fixed, 16, "Meta Quest 3", 0.063, None);
+        q3.reported_model = Some("Oculus Quest2".into());
+        let q3_path = tmp.join("results").join("VR_FOV_Meta_Quest_3.json");
+        save_results(&q3_path, &[q3]).unwrap();
+        let (resolved, alias) = resolve_results_path_in(&tmp, "Oculus Quest2", &Config::default());
+        assert_eq!(resolved, q3_path);
+        assert_eq!(alias.as_deref(), Some("Meta Quest 3"));
+
+        // 3. Explicit config.model_aliases overrides reported model.
+        let mut cfg = Config::default();
+        cfg.model_aliases
+            .insert("Oculus Quest2".into(), "Quest Pro".into());
+        let (resolved, alias) = resolve_results_path_in(&tmp, "Oculus Quest2", &cfg);
+        assert_eq!(resolved, tmp.join("results").join("VR_FOV_Quest_Pro.json"));
+        assert_eq!(alias.as_deref(), Some("Quest Pro"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

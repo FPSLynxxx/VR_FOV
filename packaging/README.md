@@ -58,7 +58,7 @@ You can run everything directly from the extracted folder:
 3. Choose an option from the in-headset menu:
    1. **Measure straight-ahead and angular FOV** (records both methods in one run)
    2. **Measure straight-ahead FOV only**
-   3. **Fast measure:** off (16 points), cardinal + diagonal (8), or cardinal only (4)
+   3. **Points per eye:** 16 points (Full), 8 points (Standard — cardinals + diagonals), or 4 points (Quick — cardinals only)
    4. **Background:** white, gray, dark gray, or black
    5. **Submit an entry** (when a database endpoint is configured)
    6. **Reset all settings**
@@ -78,9 +78,9 @@ You can run everything directly from the extracted folder:
 
 ### Saved Files
 
-Measurement files and settings are saved automatically in the `app\` folder next to `vr-fov.exe`:
-- `app\VR_FOV_<model>.json` — one file per headset model containing all completed sessions
-- `app\vr_fov_config.json` — saved background and fast-measure preferences
+Measurement files and settings are saved automatically in the `app\` folder:
+- `app\results\VR_FOV_<model>.json` — one file per headset model containing all completed sessions (legacy files directly in `app\` are migrated automatically)
+- `app\vr_fov_config.json` — saved background, points-per-eye preferences, and optional `modelAliases` (e.g. `"Oculus Quest2": "Meta Quest 3"`)
 
 ---
 
@@ -88,12 +88,14 @@ Measurement files and settings are saved automatically in the `app\` folder next
 
 1. Run **VR FOV Results Viewer** from the Start Menu or double-click **`Launch-Viewer.bat`**.
 2. Your browser will open to a local URL (for example `http://127.0.0.1:4173/`). Keep the small console window open while using the viewer.
-3. Click **Open one or more `VR_FOV_*.json` files** and select your results from the `app\` folder (or try the example files in `samples\`).
+3. Click **Open `VR_FOV_*.json` or WIMFOV (`.json` / `.jsonl`) files** and select your results from `app\results\` (or try the example files in `samples\`). WIMFOV exports are converted automatically on load.
 4. In the viewer you can:
+   - Filter by **Headset** when multiple models are loaded
    - Switch between **Straight ahead** and **Angular** FOV sessions
+   - Distinguish **16pt Full**, **8pt Standard**, and **4pt Quick** calibrations via badges and solid vs. hollow dashed plot markers
    - Switch views: **Combined** (both eyes), **Per eye** (side by side), or **Overlaid** (with stereo overlap and sphere coverage)
    - Toggle **Theoretical max FOV** (the headset's render frustum reported by SteamVR)
-   - Add session notes (up to 100 characters), rename the headset if SteamVR misreported it, and download the updated `.json` file
+   - Add session notes (up to 100 characters), rename the headset if SteamVR misreported it, and click **Save `VR_FOV_<model>.json`** to export a clean per-headset JSON file for `app\results\`
    - Open the **Data format** tab for the full JSON schema documentation
 
 ---

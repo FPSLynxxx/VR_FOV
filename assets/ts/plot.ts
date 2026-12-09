@@ -73,12 +73,14 @@ function outline(g: Geometry, values: readonly number[], count: number) {
   const byAzimuth = new Map(values.map((deg, i) => [AZIMUTHS[i]!, deg]));
   const sorted = [...byAzimuth.entries()].sort((a, b) => a[0] - b[0]);
   const measured = sorted.filter(([az]) => AZIMUTHS.indexOf(az) < count);
+  const estimated = sorted.filter(([az]) => AZIMUTHS.indexOf(az) >= count);
   return {
     byAzimuth,
     sorted,
     measured,
     points: sorted.map(([az, deg]) => g.point(az, deg)),
     measuredPoints: measured.map(([az, deg]) => g.point(az, deg)),
+    estimatedPoints: estimated.map(([az, deg]) => g.point(az, deg)),
   };
 }
 
@@ -172,7 +174,7 @@ export function fovPlotSvg(values: readonly number[], eye: Eye, max: MaxOutline 
     for (const [az, deg] of o.measured) parts.push(leaderLabel(g, az, deg, `${deg}°`));
   }
 
-  parts.push(...dots(o.measuredPoints), '</svg>');
+  parts.push(...dots(o.estimatedPoints, 'dot-est'), ...dots(o.measuredPoints), '</svg>');
   return parts.join('');
 }
 
@@ -209,7 +211,13 @@ export function overlaidPlotSvg(
     const text = `<tspan class="left">${degL}</tspan><tspan class="sep"> · </tspan><tspan class="right">${degR}°</tspan>`;
     parts.push(leaderLabel(g, az, Math.max(degL, degR), text));
   }
-  parts.push(...dots(l.measuredPoints, 'dot-left'), ...dots(r.measuredPoints, 'dot-right'), '</svg>');
+  parts.push(
+    ...dots(l.estimatedPoints, 'dot-est-left'),
+    ...dots(r.estimatedPoints, 'dot-est-right'),
+    ...dots(l.measuredPoints, 'dot-left'),
+    ...dots(r.measuredPoints, 'dot-right'),
+    '</svg>',
+  );
   return parts.join('');
 }
 

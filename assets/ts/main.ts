@@ -1,34 +1,11 @@
 import { EYES, GAZES, isWimfovPayload, parseValues, summarize, type Eye, type Gaze, type WimfovPayload } from './fov/format.ts';
+import { parseWimfovText, resultsFileName, type FovRecord } from './fov/wimfov.ts';
 import { fovPlotSvg, overlaidPlotSvg, ringMaxFor, ZONES, type MaxOutline } from './plot.ts';
 
-type PerEye<T> = Record<Eye, T>;
-
-/** One entry of an app results file (`VR_FOV_<model>.json`): one session, per eye then combined. */
-interface FovRecord {
-  id: string;
-  createdAt: string;
-  payloads: WimfovPayload[];
-  /** Horizontal span seen by both eyes, from the per-eye center horizontal values. */
-  stereoOverlap: { degrees: number; percent: number };
-  /** Percent of the full sphere inside each measured outline. */
-  sphereCoverage: PerEye<number>;
-  /**
-   * Render frustum reach per azimuth (every `stepDegrees`, clockwise from up) from the
-   * headset's SteamVR configuration; absent for sessions imported from WIMFOV.
-   */
-  theoreticalMax?: { stepDegrees: number } & PerEye<number[]>;
-  /** Up to `NOTES_MAX` characters, edited here and saved back to the results file. */
-  notes: string;
-  /** SteamVR's model once the payloads' `model` was renamed here; absent otherwise. */
-  reportedModel?: string;
-  /** `pending` only appears in files from before submission became manual; it means `local`. */
-  submission: { status: 'local' | 'pending' | 'submitted' | 'failed'; error?: string };
-}
-
-/** A session as loaded: its file and the file's original entry, kept so edits save losslessly. */
+/** A session as loaded: its source file and original entry, kept so edits save losslessly. */
 interface LoadedRecord extends FovRecord {
   file: string;
-  entry: object;
+  entry: Record<string, unknown>;
 }
 
 const NOTES_MAX = 100;
@@ -45,6 +22,8 @@ function el<T extends HTMLElement>(id: string): T {
 const fileInput = el<HTMLInputElement>('results-file');
 const loadStatus = el('load-status');
 const resultView = el('result-view');
+const headsetToggle = el<HTMLFieldSetElement>('headset-toggle');
+const headsetFilter = el<HTMLSelectElement>('headset-filter');
 const viewToggle = el<HTMLFieldSetElement>('view-toggle');
 const gazeToggle = el<HTMLFieldSetElement>('gaze-toggle');
 const showMax = el<HTMLInputElement>('show-max');
@@ -71,30 +50,32 @@ const EYE_TITLE: Record<Eye, string> = { left: 'Left eye', right: 'Right eye', b
 const GAZE_TITLE: Record<Gaze, string> = { fixed: 'Straight ahead', follow: 'Angular (gaze)' };
 
 let records: LoadedRecord[] = [];
-/** Loaded files by name, with their parsed entries in file order. */
-const loadedFiles = new Map<string, unknown[]>();
-/** Files whose notes changed since loading or the last save. */
-const unsaved = new Set<string>();
+/** Target headset filenames (`VR_FOV_<model>.json`) that have edits or converted WIMFOV records ready to export. */
+const unsavedModels = new Set<string>();
 let selectedId: string | null = null;
+let selectedModelFilter = '';
 let mode: ViewMode = 'combined';
 /** Method shown: the history and chart only list sessions measured this way. */
 let gaze: Gaze = 'fixed';
 
+const modelOf = (r: FovRecord): string => payloadFor(r, 'both').model || 'Unknown';
 const gazeOf = (r: FovRecord): Gaze => payloadFor(r, 'both').gaze ?? 'fixed';
+const pointsOf = (r: FovRecord): 4 | 8 | 16 => payloadFor(r, 'both').points ?? 16;
 
-/** Sessions measured with the selected method, newest first. */
-const shownRecords = (): LoadedRecord[] => records.filter((r) => gazeOf(r) === gaze);
+/** Sessions matching the selected headset filter (if any) and method, newest first. */
+const shownRecords = (): LoadedRecord[] =>
+  records.filter((r) => gazeOf(r) === gaze && (!selectedModelFilter || modelOf(r) === selectedModelFilter));
 
 /**
- * The session in `list` from the same file and headset closest in time to `from`: the other
+ * The session in `list` from the same headset closest in time to `from`: the other
  * half of a straight-ahead + angular run.
  */
 function counterpart(from: LoadedRecord, list: readonly LoadedRecord[]): LoadedRecord | undefined {
   const t = Date.parse(from.createdAt);
-  const model = payloadFor(from, 'both').model;
+  const model = modelOf(from);
   let best: LoadedRecord | undefined;
   for (const r of list) {
-    if (r.file !== from.file || payloadFor(r, 'both').model !== model) continue;
+    if (modelOf(r) !== model) continue;
     if (!best || Math.abs(Date.parse(r.createdAt) - t) < Math.abs(Date.parse(best.createdAt) - t)) best = r;
   }
   return best;
@@ -146,6 +127,25 @@ function payloadFor(record: FovRecord, eye: Eye): WimfovPayload {
   return record.payloads.find((p) => p.eye === eye)!;
 }
 
+function calibrationBadge(points: 4 | 8 | 16): HTMLElement {
+  const span = document.createElement('span');
+  span.className = `cal-badge cal-${points}`;
+  span.textContent = points === 16 ? '16pt · Full' : points === 8 ? '8pt · Standard' : '4pt · Quick';
+  span.title =
+    points === 16
+      ? 'All 16 directions measured'
+      : points === 8
+        ? '8 directions measured (cardinals + diagonals), 8 estimated'
+        : '4 directions measured (cardinals only), 12 estimated';
+  return span;
+}
+
+function calibrationSummary(points: 4 | 8 | 16): string {
+  if (points === 16) return '16 points (Full — all directions measured)';
+  if (points === 8) return '8 points (Standard — cardinals + diagonals; 8 estimated)';
+  return '4 points (Quick — cardinals only; 12 estimated)';
+}
+
 /** Plots for the current view; plots shown together share one zoom so they compare directly. */
 function figures(record: FovRecord): HTMLElement[] {
   const eyes: readonly Eye[] = mode === 'combined' ? ['both'] : ['left', 'right'];
@@ -154,20 +154,13 @@ function figures(record: FovRecord): HTMLElement[] {
   const outlines = tmax ? eyes.map((eye): MaxOutline => ({ stepDegrees: tmax.stepDegrees, angles: tmax[eye] })) : null;
   const shown = showMax.checked ? outlines : null;
   const ringMax = ringMaxFor([...values.flat(), ...(shown ?? []).flatMap((o) => o.angles)]);
-  const measured = payloadFor(record, 'both').points ?? 16;
+  const measured = pointsOf(record);
   if (mode === 'overlaid') {
     const [left, right] = [values[0]!, values[1]!];
     const both = shown ? { left: shown[0]!, right: shown[1]! } : null;
     return [figure(overlaidPlotSvg(left, right, both, ringMax, measured), 'Left and right eye')];
   }
   return eyes.map((eye, i) => figure(fovPlotSvg(values[i]!, eye, shown?.[i] ?? null, ringMax, measured), EYE_TITLE[eye]));
-}
-
-/** Method, plus "fast" when only the cardinals and diagonals were measured. */
-function methodText(record: FovRecord): string {
-  const both = payloadFor(record, 'both');
-  const fast = both.points !== undefined && both.points < 16 ? `, fast (${both.points} points)` : '';
-  return GAZE_TITLE[both.gaze ?? 'fixed'] + fast;
 }
 
 /** `svg` is markup built only from numbers and fixed strings. */
@@ -192,7 +185,7 @@ function maxText(record: FovRecord): string {
   return `H ${(at(90) + at(270)).toFixed(1)}° V ${(at(0) + at(180)).toFixed(1)}° (render frustum)`;
 }
 
-function renderLegend(): void {
+function renderLegend(measuredPoints: number): void {
   const item = (swatch: string, text: string): HTMLElement => {
     const li = document.createElement('li');
     li.innerHTML = swatch;
@@ -214,8 +207,16 @@ function renderLegend(): void {
           item('<span class="line max-left"></span><span class="line max-right"></span>', 'Theoretical max (left, right)'),
         ]
       : [item('<span class="swatch fov"></span>', 'Measured FOV'), item('<span class="line max"></span>', 'Theoretical max')];
+  const pointItems =
+    measuredPoints < 16
+      ? [
+          item('<span class="dot-swatch"></span>', `Measured (${measuredPoints})`),
+          item('<span class="dot-swatch est"></span>', `Estimated (${16 - measuredPoints})`),
+        ]
+      : [];
   legend.replaceChildren(
     ...measured,
+    ...pointItems,
     ...zoneItems,
     item('<span class="line"></span>', '10°'),
     item('<span class="line major"></span>', '30°'),
@@ -236,11 +237,35 @@ function fillList(list: HTMLElement, rows: [string, string][]): void {
   );
 }
 
+function renderHeadsetFilter(): void {
+  const counts = new Map<string, number>();
+  for (const r of records) {
+    const m = modelOf(r);
+    counts.set(m, (counts.get(m) ?? 0) + 1);
+  }
+  const models = [...counts.keys()].sort((a, b) => a.localeCompare(b));
+  headsetToggle.hidden = models.length < 2;
+  if (selectedModelFilter && !counts.has(selectedModelFilter)) {
+    selectedModelFilter = '';
+  }
+  headsetFilter.replaceChildren(
+    new Option(`All headsets (${records.length})`, '', selectedModelFilter === '', selectedModelFilter === ''),
+    ...models.map((m) => new Option(`${m} (${counts.get(m)})`, m, m === selectedModelFilter, m === selectedModelFilter)),
+  );
+}
+
 function render(): void {
-  const selected = shownRecords().find((r) => r.id === selectedId);
+  renderHeadsetFilter();
+  const visible = shownRecords();
+  let selected = visible.find((r) => r.id === selectedId);
+  if (!selected && visible.length > 0) {
+    selected = visible[0];
+    selectedId = selected!.id;
+  }
+
   for (const input of gazeToggle.querySelectorAll<HTMLInputElement>('input[name="gaze"]')) {
     input.checked = input.value === gaze;
-    input.disabled = !records.some((r) => gazeOf(r) === input.value);
+    input.disabled = !records.some((r) => gazeOf(r) === input.value && (!selectedModelFilter || modelOf(r) === selectedModelFilter));
   }
   // Edit fields are only rewritten on selection, so typing never loses the caret.
   if (selected && notesInput.dataset.record !== selected.id) {
@@ -250,18 +275,22 @@ function render(): void {
   }
   renderEditState(selected);
   resultView.hidden = !selected;
-  historyTable.hidden = records.length === 0;
+  historyTable.hidden = visible.length === 0;
   if (selected) {
+    const pts = pointsOf(selected);
     chart.classList.toggle('per-eye', mode === 'per-eye');
     showMax.disabled = !selected.theoreticalMax;
     plots.replaceChildren(...figures(selected));
-    renderLegend();
+    renderLegend(pts);
     const both = payloadFor(selected, 'both');
+    const sourceText = selected.entry.id && String(selected.entry.id).startsWith('wimfov-') ? 'WIMFOV import' : 'VR FOV';
     fillList(chartInfo, [
       ['Model', both.model || 'unknown'],
       ['IPD', both.ipd ? `${(both.ipd / 100).toFixed(1)} mm` : 'unknown'],
       ['Date', new Date(selected.createdAt).toLocaleString()],
-      ['Method', methodText(selected)],
+      ['Method', GAZE_TITLE[both.gaze ?? 'fixed']],
+      ['Calibration', calibrationSummary(pts)],
+      ['Source', sourceText],
       ['Stereo overlap', overlapText(selected)],
       ...(['both', 'left', 'right'] as const).map((eye): [string, string] => {
         const s = summarize(parseValues(payloadFor(selected, eye).values));
@@ -273,22 +302,22 @@ function render(): void {
   }
 
   historyBody.replaceChildren(
-    ...shownRecords().map((r) => {
+    ...visible.map((r) => {
       const both = payloadFor(r, 'both');
       const s = summarize(parseValues(both.values));
       const row = document.createElement('tr');
       row.classList.toggle('selected', r.id === selectedId);
-      const cells = [
-        new Date(r.createdAt).toLocaleString(),
-        both.model || '—',
-        methodText(r),
+      const before = [new Date(r.createdAt).toLocaleString(), both.model || '—', GAZE_TITLE[both.gaze ?? 'fixed']];
+      for (const text of before) row.insertCell().textContent = text;
+      row.insertCell().append(calibrationBadge(pointsOf(r)));
+      const after = [
         `${s.horizontal}°`,
         `${s.vertical}°`,
         overlapText(r),
         `${r.sphereCoverage.both.toFixed(1)}%`,
         (STATUS_TEXT[r.submission.status] ?? r.submission.status) + (r.submission.error ? ` (${r.submission.error})` : ''),
       ];
-      for (const text of cells) row.insertCell().textContent = text;
+      for (const text of after) row.insertCell().textContent = text;
       row.addEventListener('click', () => {
         selectedId = r.id;
         render();
@@ -299,16 +328,24 @@ function render(): void {
 }
 
 function downloadName(record: LoadedRecord): string {
-  const model = payloadFor(record, 'both').model;
-  const suffix = model.replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_+|_+$/g, '') || 'Unknown';
-  return `VR_FOV_${suffix}.json`;
+  return resultsFileName(modelOf(record));
+}
+
+function recordsForHeadset(model: string): LoadedRecord[] {
+  return records
+    .filter((r) => modelOf(r) === model)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 function renderEditState(selected: LoadedRecord | undefined): void {
   notesCount.textContent = `${notesInput.value.length}/${NOTES_MAX}`;
   modelReported.textContent = selected?.reportedModel ? `SteamVR: ${selected.reportedModel}` : '';
-  fileSave.hidden = !selected || !unsaved.has(selected.file);
-  if (selected) fileSave.textContent = `Save ${downloadName(selected)}`;
+  const targetFile = selected ? downloadName(selected) : '';
+  fileSave.hidden = !selected || !unsavedModels.has(targetFile);
+  if (selected) {
+    const count = recordsForHeadset(modelOf(selected)).length;
+    fileSave.textContent = `Save ${targetFile} (${count} session${count === 1 ? '' : 's'})`;
+  }
 }
 
 notesInput.addEventListener('input', () => {
@@ -317,7 +354,7 @@ notesInput.addEventListener('input', () => {
   const notes = notesInput.value.slice(0, NOTES_MAX);
   selected.notes = notes;
   Reflect.set(selected.entry, 'notes', notes);
-  unsaved.add(selected.file);
+  unsavedModels.add(downloadName(selected));
   renderEditState(selected);
 });
 
@@ -340,23 +377,34 @@ modelInput.addEventListener('input', () => {
     if (r.reportedModel === undefined) Reflect.deleteProperty(r.entry, 'reportedModel');
     else Reflect.set(r.entry, 'reportedModel', reported);
   }
-  unsaved.add(selected.file);
+  if (selectedModelFilter === current) selectedModelFilter = name;
+  unsavedModels.add(resultsFileName(name));
   render();
 });
 
 fileSave.addEventListener('click', () => {
   const selected = records.find((r) => r.id === selectedId);
-  const data = selected && loadedFiles.get(selected.file);
-  if (!selected || !data) return;
-  // The download follows the edited model; the loaded file remains an independent source.
-  const url = URL.createObjectURL(new Blob([`${JSON.stringify(data, null, 2)}\n`], { type: 'application/json' }));
+  if (!selected) return;
+  const model = modelOf(selected);
+  const targetFile = resultsFileName(model);
+  const entries = recordsForHeadset(model).map((r) => r.entry);
+  const url = URL.createObjectURL(new Blob([`${JSON.stringify(entries, null, 2)}\n`], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = downloadName(selected);
+  a.download = targetFile;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  unsaved.delete(selected.file);
+  unsavedModels.delete(targetFile);
   renderEditState(selected);
+});
+
+headsetFilter.addEventListener('change', () => {
+  selectedModelFilter = headsetFilter.value;
+  const list = shownRecords();
+  if (!list.some((r) => r.id === selectedId)) {
+    selectedId = list[0]?.id ?? null;
+  }
+  render();
 });
 
 viewToggle.addEventListener('change', ({ target }) => {
@@ -380,33 +428,69 @@ fileInput.addEventListener('change', async () => {
   if (files.length === 0) return;
   const loaded: LoadedRecord[] = [];
   const problems: string[] = [];
-  loadedFiles.clear();
-  unsaved.clear();
+  let convertedCount = 0;
+  unsavedModels.clear();
+  selectedModelFilter = '';
   delete notesInput.dataset.record;
+
   for (const file of files) {
     try {
-      const data: unknown = JSON.parse(await file.text());
-      if (!Array.isArray(data)) throw new Error('expected a JSON array of results');
-      loadedFiles.set(file.name, data);
-      let valid = 0;
-      for (const [entryIndex, entry] of data.entries()) {
-        if (!isFovRecord(entry)) continue;
-        valid++;
-        // Include entry index so legacy files with duplicate record IDs never collide.
-        const notes = typeof entry.notes === 'string' ? entry.notes.slice(0, NOTES_MAX) : '';
-        const reportedModel = typeof entry.reportedModel === 'string' ? entry.reportedModel : undefined;
-        loaded.push({ ...entry, id: `${file.name}#${entryIndex}#${entry.id}`, notes, reportedModel, file: file.name, entry });
+      const text = await file.text();
+      let nativeLoaded = false;
+
+      // 1. Try native VR_FOV_*.json array first.
+      try {
+        const data: unknown = JSON.parse(text);
+        if (Array.isArray(data) && data.some(isFovRecord)) {
+          nativeLoaded = true;
+          let valid = 0;
+          for (const [entryIndex, entry] of data.entries()) {
+            if (!isFovRecord(entry)) continue;
+            valid++;
+            const notes = typeof entry.notes === 'string' ? entry.notes.slice(0, NOTES_MAX) : '';
+            const reportedModel = typeof entry.reportedModel === 'string' ? entry.reportedModel : undefined;
+            loaded.push({
+              ...entry,
+              id: `${file.name}#${entryIndex}#${entry.id}`,
+              notes,
+              reportedModel,
+              file: file.name,
+              entry: entry as unknown as Record<string, unknown>,
+            });
+          }
+          if (valid < data.length) problems.push(`${file.name}: ${data.length - valid} invalid skipped`);
+        }
+      } catch {
+        // Not a single JSON value (e.g. WIMFOV .jsonl); fall through to WIMFOV converter.
       }
-      if (valid < data.length) problems.push(`${file.name}: ${data.length - valid} invalid skipped`);
+
+      // 2. Otherwise try converting WIMFOV (.jsonl or .json) into VR FOV format.
+      if (!nativeLoaded) {
+        const converted = parseWimfovText(text);
+        if (converted.records.length === 0) {
+          throw new Error('not a valid VR_FOV or WIMFOV file');
+        }
+        convertedCount += converted.records.length;
+        for (const [idx, rec] of converted.records.entries()) {
+          const entry = rec as unknown as Record<string, unknown>;
+          loaded.push({ ...rec, id: `${file.name}#${idx}#${rec.id}`, file: file.name, entry });
+          unsavedModels.add(resultsFileName(modelOf(rec)));
+        }
+        if (converted.skipped > 0) {
+          problems.push(`${file.name}: ${converted.skipped} invalid WIMFOV line(s) skipped`);
+        }
+      }
     } catch (err) {
       problems.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+
   records = loaded.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   gaze = records[0] ? gazeOf(records[0]) : 'fixed';
   selectedId = records[0]?.id ?? null;
+  const convertedNote = convertedCount > 0 ? ` (${convertedCount} converted from WIMFOV — use Save to export VR_FOV_*.json)` : '';
   loadStatus.textContent =
-    `${records.length} session${records.length === 1 ? '' : 's'} from ${files.length} file${files.length === 1 ? '' : 's'}.` +
+    `${records.length} session${records.length === 1 ? '' : 's'} from ${files.length} file${files.length === 1 ? '' : 's'}${convertedNote}.` +
     (problems.length ? ` ${problems.join('; ')}.` : '');
   render();
 });

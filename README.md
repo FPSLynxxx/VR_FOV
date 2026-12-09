@@ -51,19 +51,27 @@ desktop window focused while navigating:
 
 1. **Measure straight-ahead and angular FOV** — records both methods in one run (left straight-ahead, right straight-ahead, left angular, right angular)
 2. **Measure straight-ahead FOV only**
-3. **Fast measure** — off (16 points), cardinal + diagonal (8), or cardinal only (4); skipped directions are estimated from neighbouring points
+3. **Points per eye** — **16 points (Full)**, **8 points (Standard — cardinals + diagonals)**, or **4 points (Quick — cardinals only)**; skipped directions are estimated from neighbouring points and shown as hollow dashed markers in the viewer
 4. **Background** — white, gray, dark gray, or black
 5. **Submit an entry** — POST a saved session over HTTPS to the configured database
 6. **Reset all settings**
 7. **Open webpage** — open the configured HTTPS website in your browser
 8. **Exit**
 
-### Saved Files (Next to `vr-fov.exe`)
+### Saved Files & Per-Headset Storage
 
 | File | Contents |
 | ---- | -------- |
-| `VR_FOV_<model>.json` | One file per headset (e.g. `VR_FOV_Oculus_Quest2.json`) storing left/right/both payloads, stereo overlap, sphere coverage, theoretical max frustum, notes, and submission status |
-| `vr_fov_config.json` | Saved `background` and `measurePoints` (`all`, `cardinal-diagonal`, `cardinal`) preferences |
+| `results/VR_FOV_<model>.json` | One file per headset (e.g. `results/VR_FOV_Oculus_Quest2.json`) stored in the `results/` folder next to `vr-fov.exe` (legacy top-level files are migrated automatically). Renamed headset files carrying `reportedModel` are auto-detected on startup. |
+| `vr_fov_config.json` | Saved `background`, `measurePoints` (`all`, `cardinal-diagonal`, `cardinal`), and optional `modelAliases` (`{"Oculus Quest2": "Meta Quest 3"}`) for headsets misreported by SteamVR. |
+
+### Converting WIMFOV Data
+
+- **In the browser viewer:** Open any WIMFOV `.jsonl` or `.json` file directly in the Results Viewer; it converts automatically and lets you export clean per-headset `VR_FOV_<model>.json` files.
+- **Via CLI:**
+  ```powershell
+  npm run convert-wimfov -- imports/wimfov/wimfov_raw.jsonl --out results --merge
+  ```
 
 ---
 

@@ -18,6 +18,7 @@ if (-not (Test-Path -LiteralPath $FrontendDir -PathType Container)) {
 
 $rootFull = [System.IO.Path]::GetFullPath($FrontendDir).TrimEnd('\') + '\'
 $appDir = Join-Path $packageRoot "app"
+$resultsDir = Join-Path $appDir "results"
 $samplesDir = Join-Path $packageRoot "samples"
 
 function Get-AvailablePort {
@@ -83,7 +84,7 @@ Write-Host "============================================================" -Foreg
 Write-Host "  VR FOV Results Viewer" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "  URL:          $prefix" -ForegroundColor Green
-Write-Host "  Results dir:  $appDir"
+Write-Host "  Results dir:  $resultsDir"
 if (Test-Path -LiteralPath $samplesDir) {
     Write-Host "  Sample files: $samplesDir"
 }

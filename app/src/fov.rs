@@ -216,9 +216,9 @@ impl PointSet {
 
     pub fn name(self) -> &'static str {
         match self {
-            PointSet::All => "Off (16 points)",
-            PointSet::CardinalDiagonal => "Cardinal + diagonal (8)",
-            PointSet::Cardinal => "Cardinal only (4)",
+            PointSet::All => "16 points (Full)",
+            PointSet::CardinalDiagonal => "8 points (Standard)",
+            PointSet::Cardinal => "4 points (Quick)",
         }
     }
 

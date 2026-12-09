@@ -124,8 +124,12 @@ if (-not (Test-Path -LiteralPath $targetRoot)) {
 
 # Preserve existing measurement results & config on upgrade/reinstall
 $targetAppDir = Join-Path $targetRoot "app"
+$targetResultsDir = Join-Path $targetAppDir "results"
 if (-not (Test-Path -LiteralPath $targetAppDir)) {
     New-Item -ItemType Directory -Path $targetAppDir -Force | Out-Null
+}
+if (-not (Test-Path -LiteralPath $targetResultsDir)) {
+    New-Item -ItemType Directory -Path $targetResultsDir -Force | Out-Null
 }
 
 # Copy app binaries (without wiping user VR_FOV_*.json or vr_fov_config.json)
@@ -175,8 +179,8 @@ if ($createStartMenu) {
         -Description "Open the local VR FOV results viewer in your web browser"
     New-Shortcut `
         -ShortcutPath (Join-Path $startMenuDir "VR FOV Results Folder.lnk") `
-        -TargetPath $targetAppDir `
-        -WorkingDirectory $targetAppDir `
+        -TargetPath $targetResultsDir `
+        -WorkingDirectory $targetResultsDir `
         -Description "Open folder containing VR_FOV_*.json results files"
     New-Shortcut `
         -ShortcutPath (Join-Path $startMenuDir "Uninstall VR FOV.lnk") `
@@ -219,7 +223,7 @@ Write-Host ""
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host "  App executable:  $(Join-Path $targetAppDir 'vr-fov.exe')"
 Write-Host "  Results Viewer:  $(Join-Path $targetRoot 'Launch-Viewer.bat')"
-Write-Host "  Results folder:  $targetAppDir"
+Write-Host "  Results folder:  $targetResultsDir"
 Write-Host "  Uninstaller:     $(Join-Path $targetRoot 'Uninstall.bat')"
 if (-not $steamVrFound) {
     Write-Host ""

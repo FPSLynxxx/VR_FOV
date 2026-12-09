@@ -7,7 +7,8 @@ SteamVR (OpenVR) headset field-of-view measurement app (Rust + OpenGL) paired wi
 | Area | Path | Role |
 | ---- | ---- | ---- |
 | OpenVR app | [app/src/main.rs](file:///D:/PiCode/VR_FOV/app/src/main.rs) | Main loop, keyboard-only in-headset/mirror menu, measurement phases |
-| Storage & config | [app/src/store.rs](file:///D:/PiCode/VR_FOV/app/src/store.rs) | Reads/writes `VR_FOV_<model>.json` and `vr_fov_config.json` next to `vr-fov.exe` |
+| Storage & config | [app/src/store.rs](file:///D:/PiCode/VR_FOV/app/src/store.rs) | Reads/writes `results/VR_FOV_<model>.json` (auto-migrating legacy top-level files + resolving `modelAliases` / renamed `reportedModel` files) and `vr_fov_config.json` |
+| WIMFOV converter | [assets/ts/fov/wimfov.ts](file:///D:/PiCode/VR_FOV/assets/ts/fov/wimfov.ts), [scripts/convert-wimfov.ts](file:///D:/PiCode/VR_FOV/scripts/convert-wimfov.ts) | Converts WIMFOV `.jsonl` / `.json` data to `VR_FOV_<model>.json` (both in-browser and via `npm run convert-wimfov`) |
 | OpenVR vendor DLL | [app/vendor/openvr_api.dll](file:///D:/PiCode/VR_FOV/app/vendor/openvr_api.dll) | OpenVR SDK v2.15.6 runtime DLL copied beside `vr-fov.exe` by [app/build.rs](file:///D:/PiCode/VR_FOV/app/build.rs) |
 | Frontend site | [layouts/baseof.html](file:///D:/PiCode/VR_FOV/layouts/baseof.html), [assets/ts/main.ts](file:///D:/PiCode/VR_FOV/assets/ts/main.ts), [assets/ts/plot.ts](file:///D:/PiCode/VR_FOV/assets/ts/plot.ts) | Hugo static site + TypeScript FOV plotter and JSON editor |
 | Fixtures & tests | [tests/format.test.ts](file:///D:/PiCode/VR_FOV/tests/format.test.ts), `tests/fixtures/VR_FOV_*.json` | Format unit tests and sample headset measurement files |
@@ -29,6 +30,7 @@ npm run dev         # Hugo dev server on http://localhost:1313
 npm run build       # Production site into public/
 npm run typecheck   # TypeScript check
 npm test            # Node test runner on tests/**/*.test.ts
+npm run convert-wimfov -- <file.jsonl> --out <dir> --merge
 
 # Build full Windows release zip (app + frontend + setup + README)
 npm run package     # Outputs dist/VR-FOV-<version>-windows-x64.zip

@@ -75,6 +75,13 @@ if (Test-Path -LiteralPath $appDir) {
         Remove-Item -LiteralPath $appDir -Recurse -Force
     }
     else {
+        $resultsDir = Join-Path $appDir "results"
+        if (Test-Path -LiteralPath $resultsDir) {
+            $resItems = Get-ChildItem -LiteralPath $resultsDir -Force -ErrorAction SilentlyContinue
+            if (-not $resItems) {
+                Remove-Item -LiteralPath $resultsDir -Force
+            }
+        }
         $remaining = Get-ChildItem -LiteralPath $appDir -Force -ErrorAction SilentlyContinue
         if (-not $remaining) {
             Remove-Item -LiteralPath $appDir -Force

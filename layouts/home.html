@@ -3,12 +3,16 @@
 
 <section class="panel" aria-labelledby="results-title">
   <h2 id="results-title">Results</h2>
-  <label class="file">Open one or more <code>VR_FOV_*.json</code> files
-    <input id="results-file" type="file" accept=".json,application/json" multiple>
+  <label class="file">Open <code>VR_FOV_*.json</code> or WIMFOV (<code>.json</code> / <code>.jsonl</code>) files
+    <input id="results-file" type="file" accept=".json,.jsonl,application/json" multiple>
   </label>
   <p id="load-status" class="hint" role="status"></p>
   <div id="result-view" hidden>
     <div class="toggles">
+      <fieldset id="headset-toggle" class="toggle" hidden>
+        <legend>Headset</legend>
+        <select id="headset-filter" aria-label="Filter by headset"></select>
+      </fieldset>
       <fieldset id="gaze-toggle" class="toggle">
         <legend>FOV</legend>
         <label><input type="radio" name="gaze" value="fixed" checked> Straight ahead</label>
@@ -44,7 +48,7 @@
   </div>
   <table id="history" class="history" hidden>
     <thead>
-      <tr><th>Date</th><th>Model</th><th>Method</th><th>Horizontal</th><th>Vertical</th><th>Stereo overlap</th><th>Sphere</th><th>Database</th></tr>
+      <tr><th>Date</th><th>Model</th><th>Method</th><th>Calibration</th><th>Horizontal</th><th>Vertical</th><th>Stereo overlap</th><th>Sphere</th><th>Database</th></tr>
     </thead>
     <tbody id="history-body"></tbody>
   </table>
