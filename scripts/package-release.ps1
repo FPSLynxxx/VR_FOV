@@ -98,6 +98,9 @@ Write-Host "[4/4] Copying release files and creating zip archive..." -Foreground
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $stageDir "app\vr-fov.exe") -Force
 Copy-Item -LiteralPath $dllPath -Destination (Join-Path $stageDir "app\openvr_api.dll") -Force
 Copy-Item -LiteralPath $licensePath -Destination (Join-Path $stageDir "app\OPENVR_LICENSE") -Force
+if (Test-Path -LiteralPath (Join-Path $repoRoot "LICENSE")) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE") -Destination (Join-Path $stageDir "LICENSE") -Force
+}
 
 $fixturesDir = Join-Path $repoRoot "tests\fixtures"
 if (Test-Path -LiteralPath $fixturesDir) {

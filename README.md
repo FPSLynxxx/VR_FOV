@@ -140,6 +140,10 @@ docker compose up -d --build
 
 ---
 
-## Third-Party Licenses
+## License
 
-- OpenVR SDK v2.15.6 (`app/vendor/openvr_api.dll`) — see [app/vendor/OPENVR_LICENSE](app/vendor/OPENVR_LICENSE).
+Licensed under the [MIT License](LICENSE).
+
+### Third-Party Licenses
+
+- OpenVR SDK v2.15.6 (`app/vendor/openvr_api.dll`) — BSD 3-Clause, see [app/vendor/OPENVR_LICENSE](app/vendor/OPENVR_LICENSE).

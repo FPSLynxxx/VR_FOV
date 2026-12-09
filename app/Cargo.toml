@@ -3,6 +3,7 @@ name = "vr-fov"
 version = "0.1.0"
 edition = "2024"
 description = "Measures the field of view you see in a SteamVR headset; WIMFOV-compatible results"
+license = "MIT"
 publish = false
 
 [dependencies]
