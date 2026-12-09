@@ -2,9 +2,10 @@ package main
 
 import (
 	"crypto/rand"
-	"encoding/hex"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -30,17 +31,18 @@ type Payload struct {
 	Points int    `json:"points,omitempty"`
 }
 
-// ValidatedSubmission holds normalized, server-verified fields ready for SQLite.
+// ValidatedSubmission holds normalized, compact fields ready for SQLite.
 type ValidatedSubmission struct {
 	Model         string
 	Family        string
 	Gaze          string
 	Points        int
 	IPD           int
+	Zoom          int
 	HorizontalDeg int
 	VerticalDeg   int
 	OverlapDeg    int
-	Payloads      []Payload
+	AnglesBlob    [pointCount * 2]byte // 16 bytes left + 16 bytes right (each 0..=180)
 }
 
 func parseValues(raw string) ([pointCount]int, error) {
@@ -162,16 +164,23 @@ func ValidatePayloads(payloads []Payload) (ValidatedSubmission, error) {
 	overlapLeft := minInt(leftVals[1], rightVals[1])
 	overlapRight := minInt(leftVals[3], rightVals[3])
 
+	var blob [pointCount * 2]byte
+	for i := 0; i < pointCount; i++ {
+		blob[i] = byte(leftVals[i])
+		blob[pointCount+i] = byte(rightVals[i])
+	}
+
 	return ValidatedSubmission{
 		Model:         ref.Model,
 		Family:        ref.Family,
 		Gaze:          ref.Gaze,
 		Points:        ref.Points,
 		IPD:           ref.IPD,
+		Zoom:          ref.Zoom,
 		HorizontalDeg: bothVals[1] + bothVals[3],
 		VerticalDeg:   bothVals[0] + bothVals[2],
 		OverlapDeg:    overlapLeft + overlapRight,
-		Payloads:      normalized,
+		AnglesBlob:    blob,
 	}, nil
 }
 
@@ -194,12 +203,104 @@ func SanitizeIdempotencyKey(raw string) (string, bool) {
 	return trimmed, true
 }
 
+// newSubmissionID generates a 128-bit cryptographically random capability token
+// ("fov_<22 base64url chars>") suitable for unlisted link-only sharing.
 func newSubmissionID() (string, error) {
-	var b [12]byte
+	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
-	return "fov_" + hex.EncodeToString(b[:]), nil
+	return "fov_" + base64.RawURLEncoding.EncodeToString(b[:]), nil
+}
+
+// ReconstructPayloads expands the compact 32-byte BLOB back into the 3-eye WIMFOV payloads.
+func ReconstructPayloads(blob []byte, model, family, gaze string, points, ipd, zoom int) ([]Payload, [pointCount]int, [pointCount]int, [pointCount]int, error) {
+	var left, right, both [pointCount]int
+	if len(blob) != pointCount*2 {
+		return nil, left, right, both, fmt.Errorf("invalid angles blob length: %d", len(blob))
+	}
+	for i := 0; i < pointCount; i++ {
+		left[i] = int(blob[i])
+		right[i] = int(blob[pointCount+i])
+		both[i] = left[i]
+		if right[i] > both[i] {
+			both[i] = right[i]
+		}
+	}
+	fmtVals := func(v [pointCount]int) string {
+		var sb strings.Builder
+		for i, n := range v {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteString(strconv.Itoa(n))
+		}
+		return sb.String()
+	}
+	mk := func(v [pointCount]int, eye string) Payload {
+		return Payload{
+			Values: fmtVals(v),
+			Model:  model,
+			Family: family,
+			IPD:    ipd,
+			Zoom:   zoom,
+			Eye:    eye,
+			Gaze:   gaze,
+			Points: points,
+		}
+	}
+	return []Payload{mk(left, "left"), mk(right, "right"), mk(both, "both")}, left, right, both, nil
+}
+
+var wimfovAzimuths = [pointCount]float64{
+	0, 270, 180, 90,
+	315, 225, 135, 45,
+	337.5, 292.5, 247.5, 202.5, 157.5, 112.5, 67.5, 22.5,
+}
+
+func computeSphereCoverage(vals [pointCount]int) float64 {
+	type pt struct{ az, deg float64 }
+	pts := make([]pt, pointCount)
+	for i := 0; i < pointCount; i++ {
+		pts[i] = pt{wimfovAzimuths[i], float64(vals[i])}
+	}
+	// Insertion sort 16 elements by azimuth.
+	for i := 1; i < len(pts); i++ {
+		for j := i; j > 0 && pts[j].az < pts[j-1].az; j-- {
+			pts[j], pts[j-1] = pts[j-1], pts[j]
+		}
+	}
+	const substeps = 64
+	solid := 0.0
+	for i := 0; i < len(pts); i++ {
+		a0, t0 := pts[i].az, pts[i].deg
+		a1, t1 := pts[(i+1)%len(pts)].az, pts[(i+1)%len(pts)].deg
+		diff := math.Mod(a1-a0+360.0, 360.0)
+		span := (diff * math.Pi / 180.0) / substeps
+		for k := 0; k < substeps; k++ {
+			f := (float64(k) + 0.5) / substeps
+			rad := (t0 + (t1-t0)*f) * math.Pi / 180.0
+			solid += (1.0 - math.Cos(rad)) * span
+		}
+	}
+	return math.Round((solid/(4.0*math.Pi))*1000.0) / 10.0
+}
+
+func computeStereoOverlap(left, right [pointCount]int) (int, float64) {
+	deg := minInt(left[1], right[1]) + minInt(left[3], right[3])
+	total := maxInt(left[1], right[1]) + maxInt(left[3], right[3])
+	if total == 0 {
+		return 0, 0
+	}
+	pct := math.Round(float64(deg)*1000.0/float64(total)) / 10.0
+	return deg, pct
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func minInt(a, b int) int {

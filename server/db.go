@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,44 +12,56 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+var ErrNotFound = errors.New("submission not found")
+
 type Store struct {
 	db *sql.DB
 }
 
-// PublicSubmission is the read-API representation (never exposes submitter_hash or idempotency_key).
-type PublicSubmission struct {
-	ID            string    `json:"id"`
-	Model         string    `json:"model"`
-	Family        string    `json:"family"`
-	Gaze          string    `json:"gaze"`
-	Points        int       `json:"points"`
-	IPD           int       `json:"ipd"`
-	HorizontalDeg int       `json:"horizontalDeg"`
-	VerticalDeg   int       `json:"verticalDeg"`
-	OverlapDeg    int       `json:"overlapDeg"`
-	Payloads      []Payload `json:"payloads"`
-	CreatedAt     string    `json:"createdAt"`
+// SharedRecord matches the frontend viewer's FovRecord JSON format so a link-only
+// GET /api/fov/{id} response can be rendered directly without exposing PII or internal keys.
+type SharedRecord struct {
+	ID             string              `json:"id"`
+	CreatedAt      string              `json:"createdAt"`
+	Payloads       []Payload           `json:"payloads"`
+	StereoOverlap  StereoOverlapJSON   `json:"stereoOverlap"`
+	SphereCoverage SphereCoverageJSON  `json:"sphereCoverage"`
+	Notes          string              `json:"notes"`
+	Submission     SubmissionStateJSON `json:"submission"`
 }
 
+type StereoOverlapJSON struct {
+	Degrees int     `json:"degrees"`
+	Percent float64 `json:"percent"`
+}
+
+type SphereCoverageJSON struct {
+	Left  float64 `json:"left"`
+	Right float64 `json:"right"`
+	Both  float64 `json:"both"`
+}
+
+type SubmissionStateJSON struct {
+	Status string `json:"status"`
+}
+
+// Compact schema: angles are stored as a fixed 32-byte BLOB (16 uint8 left + 16 uint8 right)
+// instead of ~950 bytes of repeated JSON. `both` is derived on read via max(left[i], right[i]).
+// No secondary listing indexes are needed because access is strictly by link (PRIMARY KEY id).
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS submissions (
 	id              TEXT PRIMARY KEY,
 	idempotency_key TEXT NOT NULL UNIQUE,
 	model           TEXT NOT NULL CHECK (length(model) BETWEEN 1 AND 128),
 	family          TEXT NOT NULL CHECK (length(family) <= 64),
-	gaze            TEXT NOT NULL CHECK (gaze IN ('fixed', 'follow')),
+	gaze            INTEGER NOT NULL CHECK (gaze IN (0, 1)),
 	points          INTEGER NOT NULL CHECK (points IN (4, 8, 16)),
 	ipd             INTEGER NOT NULL CHECK (ipd BETWEEN 0 AND 12000),
-	horizontal_deg  INTEGER NOT NULL CHECK (horizontal_deg BETWEEN 0 AND 360),
-	vertical_deg    INTEGER NOT NULL CHECK (vertical_deg BETWEEN 0 AND 360),
-	overlap_deg     INTEGER NOT NULL CHECK (overlap_deg BETWEEN 0 AND 360),
-	payloads_json   TEXT NOT NULL,
+	zoom            INTEGER NOT NULL CHECK (zoom BETWEEN 1 AND 10000),
+	angles_blob     BLOB NOT NULL CHECK (length(angles_blob) = 32),
 	submitter_hash  TEXT NOT NULL,
 	created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_submissions_model_gaze ON submissions (model, gaze);
-CREATE INDEX IF NOT EXISTS idx_submissions_created_at ON submissions (created_at DESC);
+) WITHOUT ROWID;
 `
 
 func OpenStore(dbPath string) (*Store, error) {
@@ -74,7 +85,6 @@ func OpenStore(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
-	// Single connection eliminates SQLITE_BUSY write lock contention for SQLite.
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 
@@ -97,20 +107,27 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
-// InsertSubmission stores a validated submission idempotently.
-// Returns (id, created, error); when idempotencyKey already exists, created is false and
-// the original submission id is returned.
+func encodeGaze(gaze string) int {
+	if gaze == "follow" {
+		return 1
+	}
+	return 0
+}
+
+func decodeGaze(v int) string {
+	if v == 1 {
+		return "follow"
+	}
+	return "fixed"
+}
+
+// InsertSubmission stores a validated submission compactly and idempotently.
 func (s *Store) InsertSubmission(
 	ctx context.Context,
 	idempotencyKey string,
 	sub ValidatedSubmission,
 	submitterHash string,
 ) (string, bool, error) {
-	payloadJSON, err := json.Marshal(sub.Payloads)
-	if err != nil {
-		return "", false, fmt.Errorf("marshal payloads: %w", err)
-	}
-
 	id, err := newSubmissionID()
 	if err != nil {
 		return "", false, fmt.Errorf("generate id: %w", err)
@@ -118,22 +135,20 @@ func (s *Store) InsertSubmission(
 
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO submissions (
-			id, idempotency_key, model, family, gaze, points, ipd,
-			horizontal_deg, vertical_deg, overlap_deg, payloads_json, submitter_hash
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			id, idempotency_key, model, family, gaze, points, ipd, zoom,
+			angles_blob, submitter_hash
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(idempotency_key) DO NOTHING
 	`,
 		id,
 		idempotencyKey,
 		sub.Model,
 		sub.Family,
-		sub.Gaze,
+		encodeGaze(sub.Gaze),
 		sub.Points,
 		sub.IPD,
-		sub.HorizontalDeg,
-		sub.VerticalDeg,
-		sub.OverlapDeg,
-		string(payloadJSON),
+		sub.Zoom,
+		sub.AnglesBlob[:],
 		submitterHash,
 	)
 	if err != nil {
@@ -145,7 +160,6 @@ func (s *Store) InsertSubmission(
 		return id, true, nil
 	}
 
-	// Idempotent replay: look up the existing record's ID.
 	var existingID string
 	err = s.db.QueryRowContext(
 		ctx,
@@ -161,68 +175,47 @@ func (s *Store) InsertSubmission(
 	return existingID, false, nil
 }
 
-func (s *Store) ListSubmissions(ctx context.Context, model, gaze string, limit int) ([]PublicSubmission, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	if limit > 200 {
-		limit = 200
-	}
+// GetSubmissionByID fetches a single submission by its unguessable capability ID
+// and reconstructs the standard 3-eye VR FOV JSON record from the 32-byte angles BLOB.
+func (s *Store) GetSubmissionByID(ctx context.Context, id string) (SharedRecord, error) {
+	var zero SharedRecord
+	var model, family, createdAt string
+	var gazeInt, points, ipd, zoom int
+	var blob []byte
 
-	var where []string
-	var args []any
-	if model != "" {
-		where = append(where, "model = ?")
-		args = append(args, model)
-	}
-	if gaze == "fixed" || gaze == "follow" {
-		where = append(where, "gaze = ?")
-		args = append(args, gaze)
-	}
-
-	query := `
-		SELECT id, model, family, gaze, points, ipd,
-		       horizontal_deg, vertical_deg, overlap_deg, payloads_json, created_at
+	err := s.db.QueryRowContext(ctx, `
+		SELECT model, family, gaze, points, ipd, zoom, angles_blob, created_at
 		FROM submissions
-	`
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
-	}
-	query += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
-	args = append(args, limit)
-
-	rows, err := s.db.QueryContext(ctx, query, args...)
+		WHERE id = ?
+	`, id).Scan(&model, &family, &gazeInt, &points, &ipd, &zoom, &blob, &createdAt)
 	if err != nil {
-		return nil, fmt.Errorf("list submissions: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return zero, ErrNotFound
+		}
+		return zero, fmt.Errorf("query submission: %w", err)
 	}
-	defer rows.Close()
 
-	out := make([]PublicSubmission, 0)
-	for rows.Next() {
-		var item PublicSubmission
-		var payloadJSON string
-		if err := rows.Scan(
-			&item.ID,
-			&item.Model,
-			&item.Family,
-			&item.Gaze,
-			&item.Points,
-			&item.IPD,
-			&item.HorizontalDeg,
-			&item.VerticalDeg,
-			&item.OverlapDeg,
-			&payloadJSON,
-			&item.CreatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan submission: %w", err)
-		}
-		if err := json.Unmarshal([]byte(payloadJSON), &item.Payloads); err != nil {
-			return nil, fmt.Errorf("unmarshal stored payloads: %w", err)
-		}
-		out = append(out, item)
+	gaze := decodeGaze(gazeInt)
+	payloads, left, right, both, err := ReconstructPayloads(blob, model, family, gaze, points, ipd, zoom)
+	if err != nil {
+		return zero, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate submissions: %w", err)
-	}
-	return out, nil
+	overlapDeg, overlapPct := computeStereoOverlap(left, right)
+
+	return SharedRecord{
+		ID:        id,
+		CreatedAt: createdAt,
+		Payloads:  payloads,
+		StereoOverlap: StereoOverlapJSON{
+			Degrees: overlapDeg,
+			Percent: overlapPct,
+		},
+		SphereCoverage: SphereCoverageJSON{
+			Left:  computeSphereCoverage(left),
+			Right: computeSphereCoverage(right),
+			Both:  computeSphereCoverage(both),
+		},
+		Notes:      "",
+		Submission: SubmissionStateJSON{Status: "submitted"},
+	}, nil
 }

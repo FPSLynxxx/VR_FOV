@@ -31,9 +31,10 @@ type ServerConfig struct {
 }
 
 type App struct {
-	cfg     ServerConfig
-	store   *Store
-	limiter *RateLimiter
+	cfg         ServerConfig
+	store       *Store
+	limiter     *RateLimiter
+	readLimiter *RateLimiter
 }
 
 func loadConfig() ServerConfig {
@@ -75,7 +76,8 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", a.handleHealth)
 	mux.HandleFunc("POST /api/fov", a.handleSubmitFOV)
-	mux.HandleFunc("GET /api/fov", a.handleListFOV)
+	// Link-only access: no GET /api/fov listing endpoint is exposed.
+	mux.HandleFunc("GET /api/fov/{id}", a.handleGetFOV)
 
 	if a.cfg.StaticDir != "" {
 		if info, err := os.Stat(a.cfg.StaticDir); err == nil && info.IsDir() {
@@ -171,30 +173,44 @@ func (a *App) handleSubmitFOV(w http.ResponseWriter, r *http.Request) {
 	if !created {
 		status = http.StatusOK
 	}
-	writeJSON(w, status, map[string]string{"id": id})
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	writeJSON(w, status, map[string]string{
+		"id":  id,
+		"url": "/?id=" + id,
+	})
 }
 
-func (a *App) handleListFOV(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	model := strings.TrimSpace(q.Get("model"))
-	gaze := strings.TrimSpace(q.Get("gaze"))
-	limit := 50
-	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
-		if parsed, err := strconv.Atoi(rawLimit); err == nil {
-			limit = parsed
+func (a *App) handleGetFOV(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if a.readLimiter != nil {
+		if allowed, retryAfter := a.readLimiter.Allow(a.clientIP(r), time.Now()); !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+			return
 		}
+	}
+
+	rawID := r.PathValue("id")
+	id, ok := SanitizeIdempotencyKey(rawID)
+	if !ok || !strings.HasPrefix(id, "fov_") || len(id) < 16 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	items, err := a.store.ListSubmissions(ctx, model, gaze, limit)
+	record, err := a.store.GetSubmissionByID(ctx, id)
 	if err != nil {
-		log.Printf("list error: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to query submissions"})
+		if errors.Is(err, ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		log.Printf("get submission error: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load submission"})
 		return
 	}
-	writeJSON(w, http.StatusOK, items)
+	writeJSON(w, http.StatusOK, record)
 }
 
 func (a *App) clientIP(r *http.Request) string {
@@ -225,7 +241,7 @@ func (a *App) hashIP(ip string) string {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -243,9 +259,10 @@ func main() {
 	}()
 
 	app := &App{
-		cfg:     cfg,
-		store:   store,
-		limiter: NewRateLimiter(cfg.RateLimitMax, cfg.RateLimitWindow),
+		cfg:         cfg,
+		store:       store,
+		limiter:     NewRateLimiter(cfg.RateLimitMax, cfg.RateLimitWindow),
+		readLimiter: NewRateLimiter(60, time.Minute),
 	}
 
 	srv := &http.Server{

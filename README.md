@@ -133,12 +133,18 @@ Copy-Item .env.example .env
 docker compose up -d --build
 ```
 
-### API Endpoints
+### API Endpoints (Link-Only Access)
+
+Submissions are stored compactly in SQLite (`WITHOUT ROWID`) as a fixed **32-byte `angles_blob`**
+(16 `uint8` left-eye angles + 16 `uint8` right-eye angles; `both` is derived on read via
+`max(left, right)`), cutting per-row payload storage by ~10–15x compared to raw JSON. There is **no
+public listing endpoint**—entries are accessible **by link only** using a 128-bit random capability
+token (`fov_<22 chars>`).
 
 | Endpoint | Behavior |
 | -------- | -------- |
-| `POST /api/fov` | Validates 3-eye WIMFOV payloads (16 angles `0..=180`, verifies `both[i] == max(left[i], right[i])`, `8 KiB` body cap, per-IP rate limiting, `Idempotency-Key` deduplication) and returns `{"id":"fov_..."}` (`201 Created`, or `200 OK` on replay). |
-| `GET /api/fov` | Lists public submissions with optional `?model=`, `?gaze=fixed\|follow`, and `?limit=1..200` filters. |
+| `POST /api/fov` | Validates 3-eye WIMFOV payloads (16 angles `0..=180`, verifies `both[i] == max(left[i], right[i])`, `8 KiB` body cap, per-IP rate limiting, `Idempotency-Key` deduplication) and returns `{"id":"fov_...", "url":"/?id=fov_..."}` (`201 Created`, or `200 OK` on replay). |
+| `GET /api/fov/{id}` | Link-only lookup by unguessable 128-bit ID. Reconstructs the full 3-eye `FovRecord` JSON on the fly with `X-Robots-Tag: noindex, nofollow` and `Cache-Control: private, no-store`. Opening `/?id=fov_...` in the browser loads that submission directly in the Results Viewer. |
 | `GET /api/health` | Pings SQLite and returns `200 {"status":"ok"}`. |
 
 ### Security Highlights

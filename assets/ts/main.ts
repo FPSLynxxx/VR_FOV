@@ -495,4 +495,42 @@ fileInput.addEventListener('change', async () => {
   render();
 });
 
+/** Loads a single unlisted submission when opened via a share link (`/?id=fov_...`). */
+async function loadSharedLink(): Promise<void> {
+  const sharedId = new URLSearchParams(window.location.search).get('id')?.trim();
+  if (!sharedId || !/^fov_[A-Za-z0-9._:-]{12,124}$/.test(sharedId)) return;
+  loadStatus.textContent = 'Loading shared measurement…';
+  try {
+    const res = await fetch(`/api/fov/${encodeURIComponent(sharedId)}`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) {
+      loadStatus.textContent = res.status === 404 ? 'Shared measurement not found.' : `Could not load shared measurement (HTTP ${res.status}).`;
+      return;
+    }
+    const entry: unknown = await res.json();
+    if (!isFovRecord(entry)) {
+      loadStatus.textContent = 'Shared measurement has an unexpected format.';
+      return;
+    }
+    const notes = typeof entry.notes === 'string' ? entry.notes.slice(0, NOTES_MAX) : '';
+    const reportedModel = typeof entry.reportedModel === 'string' ? entry.reportedModel : undefined;
+    records = [
+      {
+        ...entry,
+        id: `shared#0#${entry.id}`,
+        notes,
+        reportedModel,
+        file: resultsFileName(payloadFor(entry, 'both').model || 'Unknown'),
+        entry: entry as unknown as Record<string, unknown>,
+      },
+    ];
+    gaze = gazeOf(records[0]!);
+    selectedId = records[0]!.id;
+    loadStatus.textContent = 'Loaded shared measurement from link.';
+    render();
+  } catch {
+    loadStatus.textContent = 'Could not reach the server to load this shared link.';
+  }
+}
+
 render();
+void loadSharedLink();

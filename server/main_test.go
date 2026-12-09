@@ -24,8 +24,9 @@ func newTestApp(t *testing.T, rateLimit int) *App {
 			RateLimitWindow: time.Hour,
 			HashSalt:        "test-salt",
 		},
-		store:   store,
-		limiter: NewRateLimiter(rateLimit, time.Hour),
+		store:       store,
+		limiter:     NewRateLimiter(rateLimit, time.Hour),
+		readLimiter: NewRateLimiter(60, time.Minute),
 	}
 }
 
@@ -104,22 +105,38 @@ func TestSubmitAndIdempotency(t *testing.T) {
 		t.Fatalf("expected identical id %q on replay, got %q", resp1["id"], resp2["id"])
 	}
 
-	// GET /api/fov returns exactly 1 submission with expected summary
-	reqList := httptest.NewRequest(http.MethodGet, "/api/fov?model=Index&gaze=fixed", nil)
+	// Link-only enforcement: GET /api/fov (collection listing) must NOT be accessible.
 	recList := httptest.NewRecorder()
-	h.ServeHTTP(recList, reqList)
-	if recList.Code != http.StatusOK {
-		t.Fatalf("expected 200 on list, got %d", recList.Code)
+	h.ServeHTTP(recList, httptest.NewRequest(http.MethodGet, "/api/fov", nil))
+	if recList.Code == http.StatusOK {
+		t.Fatalf("GET /api/fov must not list submissions; got 200")
 	}
-	var list []PublicSubmission
-	if err := json.Unmarshal(recList.Body.Bytes(), &list); err != nil {
-		t.Fatalf("decode list: %v", err)
+
+	// Link-only fetch: GET /api/fov/{id} reconstructs the full 3-eye record from the 32-byte BLOB.
+	recGet := httptest.NewRecorder()
+	h.ServeHTTP(recGet, httptest.NewRequest(http.MethodGet, "/api/fov/"+resp1["id"], nil))
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("expected 200 on link fetch, got %d: %s", recGet.Code, recGet.Body.String())
 	}
-	if len(list) != 1 {
-		t.Fatalf("expected 1 submission, got %d", len(list))
+	if recGet.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("missing X-Robots-Tag noindex header")
 	}
-	if list[0].HorizontalDeg != 104 || list[0].VerticalDeg != 105 || list[0].OverlapDeg != 88 {
-		t.Fatalf("unexpected summary: H=%d V=%d Overlap=%d", list[0].HorizontalDeg, list[0].VerticalDeg, list[0].OverlapDeg)
+	var shared SharedRecord
+	if err := json.Unmarshal(recGet.Body.Bytes(), &shared); err != nil {
+		t.Fatalf("decode shared record: %v", err)
+	}
+	if shared.ID != resp1["id"] || len(shared.Payloads) != 3 {
+		t.Fatalf("unexpected shared record: %+v", shared)
+	}
+	if shared.StereoOverlap.Degrees != 88 {
+		t.Fatalf("expected overlap 88, got %d", shared.StereoOverlap.Degrees)
+	}
+
+	// Unknown ID returns 404.
+	recMissing := httptest.NewRecorder()
+	h.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/api/fov/fov_nonexistenttoken123456", nil))
+	if recMissing.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown id, got %d", recMissing.Code)
 	}
 }
 
