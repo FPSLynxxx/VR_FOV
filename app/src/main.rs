@@ -280,7 +280,11 @@ impl App {
                 self.screen = Screen::Submit;
             }
             MenuItem::ResetSettings => {
-                self.config = Config::default();
+                // Reset in-VR preferences while preserving `modelAliases` and `uploadToken`
+                // which cannot be re-entered inside the headset.
+                let defaults = Config::default();
+                self.config.background = defaults.background;
+                self.config.measure_points = defaults.measure_points;
                 self.save_config();
                 self.status = "Settings reset to defaults".into();
             }

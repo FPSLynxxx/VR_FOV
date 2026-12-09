@@ -13,7 +13,7 @@ export interface FovRecord {
   theoreticalMax?: { stepDegrees: number } & PerEye<number[]>;
   notes: string;
   reportedModel?: string;
-  submission: { status: 'local' | 'pending' | 'submitted' | 'failed'; error?: string };
+  submission: { status: 'local' | 'pending' | 'submitted' | 'failed'; error?: string; remoteId?: string };
 }
 
 export interface WimfovConversionResult {

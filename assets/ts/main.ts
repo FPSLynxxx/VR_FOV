@@ -315,9 +315,18 @@ function render(): void {
         `${s.vertical}°`,
         overlapText(r),
         `${r.sphereCoverage.both.toFixed(1)}%`,
-        (STATUS_TEXT[r.submission.status] ?? r.submission.status) + (r.submission.error ? ` (${r.submission.error})` : ''),
       ];
       for (const text of after) row.insertCell().textContent = text;
+      const dbCell = row.insertCell();
+      const statusLabel = (STATUS_TEXT[r.submission.status] ?? r.submission.status) + (r.submission.error ? ` (${r.submission.error})` : '');
+      dbCell.append(statusLabel);
+      if (r.submission.status === 'submitted' && r.submission.remoteId && /^fov_[A-Za-z0-9._:-]{12,124}$/.test(r.submission.remoteId)) {
+        const shareLink = document.createElement('a');
+        shareLink.href = `/?id=${encodeURIComponent(r.submission.remoteId)}`;
+        shareLink.textContent = 'link';
+        shareLink.addEventListener('click', (e) => e.stopPropagation());
+        dbCell.append(' (', shareLink, ')');
+      }
       row.addEventListener('click', () => {
         selectedId = r.id;
         render();
@@ -602,6 +611,15 @@ async function refreshMyUploads(): Promise<void> {
         const delRes = await fetch(`/api/fov/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
         if (delRes.ok) {
           accountStatus.textContent = 'Deleted upload.';
+          const hadDeleted = records.some((r) => r.entry.id === item.id);
+          if (hadDeleted) {
+            records = records.filter((r) => r.entry.id !== item.id);
+            if (!records.some((r) => r.id === selectedId)) {
+              selectedId = records[0]?.id ?? null;
+              delete notesInput.dataset.record;
+            }
+            render();
+          }
           await refreshMyUploads();
         } else {
           accountStatus.textContent = `Failed to delete upload (HTTP ${delRes.status}).`;
