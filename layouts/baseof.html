@@ -17,6 +17,9 @@
         {{ range site.Menus.main }}
         <a href="{{ .URL }}"{{ if $current.IsMenuCurrent "main" . }} aria-current="page"{{ end }}>{{ .Name }}</a>
         {{ end }}
+        {{ with site.Params.downloadURL }}
+        <a href="{{ . }}" target="_blank" rel="noopener noreferrer">Download</a>
+        {{ end }}
       </nav>
     </div>
   </header>

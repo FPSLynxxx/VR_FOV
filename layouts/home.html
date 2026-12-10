@@ -1,11 +1,26 @@
 {{ define "main" }}
-<div class="prose">{{ .Content }}</div>
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <h1 id="hero-title">{{ site.Title }}</h1>
+    <p>{{ .Description }}</p>
+  </div>
+  <div class="hero-actions">
+    {{ with site.Params.downloadURL }}
+    <a class="btn btn-primary" href="{{ . }}" target="_blank" rel="noopener noreferrer">
+      Download for Windows (x64){{ with site.Params.version }} · v{{ . }}{{ end }}
+    </a>
+    {{ end }}
+    <a class="btn" href="{{ "/format/" | relURL }}">Data format</a>
+  </div>
+</section>
 
 <section class="panel" aria-labelledby="results-title">
-  <h2 id="results-title">Results</h2>
-  <label class="file">Open <code>VR_FOV_*.json</code> or WIMFOV (<code>.json</code> / <code>.jsonl</code>) files
-    <input id="results-file" type="file" accept=".json,.jsonl,application/json" multiple>
-  </label>
+  <div class="panel-head">
+    <h2 id="results-title">Results Viewer</h2>
+    <label class="file">Open <code>VR_FOV_*.json</code> or WIMFOV (<code>.json</code> / <code>.jsonl</code>)
+      <input id="results-file" type="file" accept=".json,.jsonl,application/json" multiple>
+    </label>
+  </div>
   <p id="load-status" class="hint" role="status"></p>
   <div id="result-view" hidden>
     <div class="toggles">
@@ -67,6 +82,39 @@
     </thead>
     <tbody id="my-uploads-body"></tbody>
   </table>
+</section>
+
+<section class="guide-grid" aria-label="How VR FOV works">
+  <div class="panel guide-card">
+    <h2>How It Measures</h2>
+    <ul>
+      <li><strong>Straight ahead:</strong> keep looking at the center dot while the bar moves out in your peripheral vision.</li>
+      <li><strong>Angular (gaze):</strong> keep your head still and turn your eye toward the bar to reach the lens edge.</li>
+      <li><strong>Calibrations:</strong> <strong>16pt Full</strong> measures all directions; <strong>8pt Standard</strong> and <strong>4pt Quick</strong> estimate skipped points (shown as hollow dashed markers).</li>
+    </ul>
+    <p class="hint">Move the flashing bar out until it disappears, then back in until you just see it and confirm. Left eye is measured first, then right; both-eyes FOV is computed from the pair.</p>
+  </div>
+
+  <div class="panel guide-card">
+    <h2>Keyboard Controls</h2>
+    <p class="hint">Keep the VR FOV desktop window focused.</p>
+    <table class="controls-table">
+      <tbody>
+        <tr><th>Choose / select</th><td><code>Up</code> / <code>Down</code>, <code>Enter</code></td></tr>
+        <tr><th>Change setting</th><td><code>Left</code> / <code>Right</code></td></tr>
+        <tr><th>Move bar</th><td><code>Up</code> / <code>Down</code> (<code>Shift</code>: 5°)</td></tr>
+        <tr><th>Confirm point</th><td><code>Enter</code> / <code>Space</code></td></tr>
+        <tr><th>Step back</th><td><code>Backspace</code> / <code>Delete</code></td></tr>
+        <tr><th>Back to menu</th><td><code>Escape</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel guide-card">
+    <h2>Results &amp; WIMFOV Files</h2>
+    <p>Each headset saves to <code>results/VR_FOV_&lt;model&gt;.json</code> next to <code>vr-fov.exe</code>. Open one or more files above—or drop in WIMFOV <code>.json</code> / <code>.jsonl</code> exports to convert them automatically.</p>
+    <p class="hint">Eye relief, IPD, facial interface, and driver FOV settings all affect the result. Add notes or rename misreported headsets and click <strong>Save</strong> to export a clean per-headset JSON.</p>
+  </div>
 </section>
 {{ end }}
 

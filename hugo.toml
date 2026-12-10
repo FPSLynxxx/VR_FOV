@@ -3,6 +3,10 @@ title = "VR FOV"
 locale = "en-US"
 disableKinds = ["taxonomy", "term", "rss", "sitemap"]
 
+[params]
+  version = "0.1.0"
+  downloadURL = "https://github.com/FPSLynxxx/VR_FOV/releases/latest"
+
 [[menus.main]]
   name = "Results"
   pageRef = "/"
