@@ -8,6 +8,8 @@ Measure the field of view (FOV) you actually see in a SteamVR headset in the
 local or hosted web viewer, package a zero-dependency Windows release `.zip`, and optionally collect
 community results with a hardened Dockerized **Go + SQLite + Caddy** backend.
 
+### It is currently being hosted at https://vrfov.vanishedmc.com but feel free to host your own or run it locally
+
 ---
 
 ## Components
