@@ -1,16 +1,12 @@
-# VR FOV backend behind the existing Traefik stack on dedicated-server.
-# Replaces the bundled Caddy edge: Traefik terminates TLS (Cloudflare origin
-# wildcard cert *.vanishedmc.com via /root/infra/certs/traefik-defaults.yml),
-# so only the api container runs. Attach to the shared app_net network like
-# imgsli/chessxr/share/cdn/pterodactyl do.
+# Optional Traefik compose overlay (replaces the bundled Caddy edge in docker-compose.yml).
+# Use this when an existing Traefik reverse proxy terminates TLS on an external Docker network.
 #
-# DEPENDENCY: the origin firewall (docker-cf-firewall.service on
-# dedicated-server) restricts 80/443 to Cloudflare IP ranges. The server
-# trusts CF-Connecting-IP for real-visitor rate limiting only because of
-# that firewall — without it, direct-IP clients could spoof the header.
+# SECURITY DEPENDENCY: If running behind Cloudflare + Traefik, restrict origin ports 80/443
+# to Cloudflare IP ranges at the host firewall. The server trusts CF-Connecting-IP for
+# per-visitor rate limiting only because direct-IP clients cannot bypass Cloudflare.
 #
 # Usage:
-#   cp .env.example .env   # set IP_HASH_SALT (required, stable), PUBLIC_BASE_URL, Discord creds
+#   cp .env.example .env   # set DOMAIN, IP_HASH_SALT, PUBLIC_BASE_URL, and Discord creds
 #   docker compose -f docker-compose.traefik.yml up -d --build
 services:
   api:
@@ -32,36 +28,33 @@ services:
       DATABASE_PATH: "/data/vr_fov.db"
       STATIC_DIR: "/srv/frontend"
       MAX_BODY_BYTES: "8192"
-      # Per-visitor rate limit: clientIP trusts CF-Connecting-IP (real
-      # visitor behind Cloudflare) and ignores spoofable X-Real-IP; see
-      # server/main.go clientIP + the firewall DEPENDENCY note above.
       RATE_LIMIT_MAX: "10"
       RATE_LIMIT_WINDOW_SEC: "3600"
       TRUST_PROXY: "true"
-      # Compose fails fast if unset; the app would otherwise generate a random
-      # per-process salt, silently breaking daily-rotating IP-hash consistency.
+      # Fail fast if unset; otherwise a random per-process salt breaks daily IP-hash consistency.
       IP_HASH_SALT: "${IP_HASH_SALT:?set IP_HASH_SALT in .env to a stable random secret}"
-      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-https://vrfov.vanishedmc.com}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env (e.g. https://fov.example.com)}"
       DISCORD_CLIENT_ID: "${DISCORD_CLIENT_ID:-}"
       DISCORD_CLIENT_SECRET: "${DISCORD_CLIENT_SECRET:-}"
       REQUIRE_AUTH_FOR_UPLOAD: "${REQUIRE_AUTH_FOR_UPLOAD:-false}"
     volumes:
       - db_data:/data
     networks:
-      - app_net
+      - proxy_net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.vrfov.rule=Host(`vrfov.vanishedmc.com`)
+      - "traefik.http.routers.vrfov.rule=Host(`${DOMAIN:?set DOMAIN in .env}`)"
       - traefik.http.routers.vrfov.entrypoints=websecure
       - traefik.http.routers.vrfov.tls=true
       - traefik.http.services.vrfov.loadbalancer.server.port=8080
-      # Parity with the bundled Caddyfile: Go sets the other security headers
-      # itself (main.go securityHeaders) but not HSTS.
       - traefik.http.middlewares.vrfov-headers.headers.stsseconds=31536000
       - traefik.http.middlewares.vrfov-headers.headers.stsincludeSubdomains=true
       - traefik.http.routers.vrfov.middlewares=vrfov-headers
+
 networks:
-  app_net:
+  proxy_net:
+    name: "${TRAEFIK_NETWORK:-app_net}"
     external: true
+
 volumes:
   db_data: {}
