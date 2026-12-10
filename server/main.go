@@ -288,11 +288,22 @@ func (a *App) handleGetFOV(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) clientIP(r *http.Request) string {
 	if a.cfg.TrustProxy {
-		// Prefer X-Real-IP overwritten by Caddy from {remote_host}; never trust client-supplied
-		// leftmost X-Forwarded-For entries.
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
-			return xri
+		// Cloudflare sets CF-Connecting-IP on every proxied request, and the
+		// origin firewall restricts 80/443 to Cloudflare IP ranges, so any
+		// request reaching this server arrived via Cloudflare and
+		// CF-Connecting-IP carries the real visitor address.
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if parsed := net.ParseIP(cf); parsed != nil {
+				return cf
+			}
 		}
+		// Without a Cloudflare hop (bundled Caddy or Traefik used directly),
+		// fall back to the right-most valid X-Forwarded-For entry: each proxy
+		// appends the true peer IP, so the right-most entry is the address our
+		// direct hop saw. Never trust client-supplied leftmost entries, and
+		// never trust X-Real-IP: Traefik passes it through untouched, so
+		// clients can spoof it. (Caddy overwrites X-Real-IP with the peer IP,
+		// but the XFF path yields the same value there.)
 		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 			parts := strings.Split(xff, ",")
 			for i := len(parts) - 1; i >= 0; i-- {

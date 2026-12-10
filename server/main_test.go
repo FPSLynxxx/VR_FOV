@@ -306,3 +306,104 @@ func TestRateLimitAndHealth(t *testing.T) {
 		}
 	}
 }
+
+func TestClientIPProxyTrust(t *testing.T) {
+	app := newTestApp(t, 100)
+	app.cfg.TrustProxy = true
+
+	newReq := func(remote string, headers map[string]string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/api/fov", nil)
+		r.RemoteAddr = remote
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		return r
+	}
+
+	// Cloudflare hop: CF-Connecting-IP carries the real visitor and wins over
+	// every spoofable header.
+	got := app.clientIP(newReq("198.51.100.1:1234", map[string]string{
+		"CF-Connecting-IP": "203.0.113.7",
+		"X-Real-IP":        "192.0.2.50",
+		"X-Forwarded-For":  "192.0.2.99, 198.51.100.1",
+	}))
+	if got != "203.0.113.7" {
+		t.Fatalf("expected CF-Connecting-IP 203.0.113.7, got %s", got)
+	}
+
+	// No Cloudflare hop: X-Real-IP is client-spoofable under Traefik and must
+	// be ignored; the right-most X-Forwarded-For entry (appended by the direct
+	// proxy hop) wins.
+	got = app.clientIP(newReq("198.51.100.1:1234", map[string]string{
+		"X-Real-IP":       "192.0.2.50",
+		"X-Forwarded-For": "203.0.113.99, 198.51.100.77",
+	}))
+	if got != "198.51.100.77" {
+		t.Fatalf("expected right-most XFF 198.51.100.77, got %s", got)
+	}
+
+	// Invalid CF-Connecting-IP falls through to X-Forwarded-For.
+	got = app.clientIP(newReq("198.51.100.1:1234", map[string]string{
+		"CF-Connecting-IP": "not-an-ip",
+		"X-Forwarded-For":  "203.0.113.99",
+	}))
+	if got != "203.0.113.99" {
+		t.Fatalf("expected XFF fallback 203.0.113.99, got %s", got)
+	}
+
+	// TrustProxy=false ignores all proxy headers and uses RemoteAddr.
+	app.cfg.TrustProxy = false
+	got = app.clientIP(newReq("198.51.100.1:1234", map[string]string{
+		"CF-Connecting-IP": "203.0.113.7",
+		"X-Forwarded-For":  "203.0.113.8",
+	}))
+	if got != "198.51.100.1" {
+		t.Fatalf("expected RemoteAddr 198.51.100.1, got %s", got)
+	}
+}
+
+func TestCFConnectingIPScopesIdempotency(t *testing.T) {
+	app := newTestApp(t, 10)
+	app.cfg.TrustProxy = true
+	h := app.routes()
+	body, _ := json.Marshal(samplePayloads())
+
+	submit := func(cfIP string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/fov", bytes.NewReader(body))
+		req.RemoteAddr = "198.51.100.1:1234" // Cloudflare edge as seen by Traefik
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "vr-fov-cf-same-key")
+		req.Header.Set("CF-Connecting-IP", cfIP)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Same idempotency key, different Cloudflare visitor IPs -> independent
+	// anonymous namespaces (a:<ip hash>:), so both submissions are created.
+	rec1 := submit("203.0.113.7")
+	if rec1.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for first visitor, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+	rec2 := submit("203.0.113.8")
+	if rec2.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for second visitor, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	var resp1, resp2 map[string]string
+	_ = json.Unmarshal(rec1.Body.Bytes(), &resp1)
+	_ = json.Unmarshal(rec2.Body.Bytes(), &resp2)
+	if resp1["id"] == resp2["id"] {
+		t.Fatalf("different CF visitors must not share a capability id: %q", resp1["id"])
+	}
+
+	// Replay from the same visitor IP -> idempotent 200 with identical id.
+	rec3 := submit("203.0.113.7")
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("expected 200 on replay, got %d: %s", rec3.Code, rec3.Body.String())
+	}
+	var resp3 map[string]string
+	_ = json.Unmarshal(rec3.Body.Bytes(), &resp3)
+	if resp3["id"] != resp1["id"] {
+		t.Fatalf("expected identical id %q on replay, got %q", resp1["id"], resp3["id"])
+	}
+}
